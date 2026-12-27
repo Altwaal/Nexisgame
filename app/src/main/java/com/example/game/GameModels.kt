@@ -1,6 +1,7 @@
 package com.example.game
 
 import androidx.compose.ui.graphics.Color
+import com.example.ui.theme.TierAwakened
 import com.example.ui.theme.TierCommon
 import com.example.ui.theme.TierEpic
 import com.example.ui.theme.TierRare
@@ -161,6 +162,7 @@ enum class Rarity(
     UNCOMMON(2, "T2", 1.35f, 0.92f, 1.55f, TierUncommon),
     RARE(3, "T3", 1.75f, 0.85f, 2.25f, TierRare),
     EPIC(4, "T4", 2.35f, 0.78f, 3.2f, TierEpic),
+    AWAKENED(5, "EVO", 3.35f, 0.62f, 4.4f, TierAwakened),
     ;
 
     fun next(): Rarity? = entries.getOrNull(ordinal + 1)
@@ -285,10 +287,13 @@ class Enemy(
     val speed: Float,
     val isBoss: Boolean = false,
     val isElite: Boolean = false,
+    val isGoblin: Boolean = false,
     var vx: Float = 0f,
     var vz: Float = 0f,
     var flash: Float = 0f,
     var attackCd: Float = 1.6f,
+    var freezeTimer: Float = 0f,
+    var burnTimer: Float = 0f,
     var facing: Float = 0f,
     var walkPhase: Float = 0f,
     var dead: Boolean = false,
@@ -324,7 +329,7 @@ class Gem(
     var bobPhase: Float = 0f,
 )
 
-enum class PickupKind { HEAL, MAGNET }
+enum class PickupKind { HEAL, MAGNET, FRENZY, FREEZE, GIANT }
 
 class WorldPickup(
     var x: Float,
@@ -332,6 +337,16 @@ class WorldPickup(
     val kind: PickupKind,
     var life: Float = 25f,
     var bobPhase: Float = 0f,
+)
+
+class DangerZone(
+    val x: Float,
+    val z: Float,
+    val radius: Float,
+    val damage: Float,
+    val colorHex: Long,
+    var life: Float,
+    val maxLife: Float,
 )
 
 class Crate(
@@ -401,6 +416,10 @@ data class HudSnapshot(
     val waveTimeRemaining: Float = 60f,
     val threatMult: Float = 1.0f,
     val biomeName: String = "Center Courtyard",
+    val biomePerk: String = "Open Hub",
+    val frenzyTimer: Float = 0f,
+    val giantTimer: Float = 0f,
+    val freezeTimer: Float = 0f,
     val hp: Float = 110f,
     val maxHp: Float = 110f,
     val shield: Int = 0,

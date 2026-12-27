@@ -482,6 +482,7 @@ private fun ShopOfferRow(
     val canAfford = !offer.purchased && hud.gold >= offer.price
     val isWeapon = offer is ShopOffer.WeaponOffer
     val canMerge = offer is ShopOffer.WeaponOffer && offer.canMerge
+    val isEvoMerge = offer is ShopOffer.WeaponOffer && offer.canMerge && offer.rarity == com.example.game.Rarity.EPIC
     val slotFull = offer is ShopOffer.WeaponOffer && !offer.canMerge && hud.weapons.size >= GameCatalog.MAX_WEAPONS
     val enabled = canAfford && !slotFull
 
@@ -491,7 +492,11 @@ private fun ShopOfferRow(
             .background(if (offer.purchased) SurfacePlum.copy(alpha = 0.4f) else SurfacePlum)
             .border(
                 2.dp,
-                if (canMerge && !offer.purchased) LimeXp else offer.rarity.color.copy(alpha = if (offer.purchased) 0.3f else 0.9f),
+                when {
+                    isEvoMerge && !offer.purchased -> com.example.game.Rarity.AWAKENED.color
+                    canMerge && !offer.purchased -> LimeXp
+                    else -> offer.rarity.color.copy(alpha = if (offer.purchased) 0.3f else 0.9f)
+                },
                 RoundedCornerShape(14.dp),
             )
             .padding(8.dp),
@@ -510,7 +515,17 @@ private fun ShopOfferRow(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        RarityPill(if (canMerge && !offer.purchased) "MERGE" else offer.rarity.label, if (canMerge && !offer.purchased) LimeXp else offer.rarity.color)
+                        val pillLabel = when {
+                            isEvoMerge && !offer.purchased -> "EVOLVE!"
+                            canMerge && !offer.purchased -> "MERGE"
+                            else -> offer.rarity.label
+                        }
+                        val pillColor = when {
+                            isEvoMerge && !offer.purchased -> com.example.game.Rarity.AWAKENED.color
+                            canMerge && !offer.purchased -> LimeXp
+                            else -> offer.rarity.color
+                        }
+                        RarityPill(pillLabel, pillColor)
                     }
                     Text(
                         offer.weaponType.desc,
@@ -561,13 +576,14 @@ private fun ShopOfferRow(
             text = when {
                 offer.purchased -> "OWNED"
                 slotFull -> "FULL"
+                isEvoMerge -> "EVO ${offer.price}"
                 isWeapon && canMerge -> "UP ${offer.price}"
                 else -> "${offer.price}"
             },
             onClick = { onBuy(offer.id) },
             enabled = enabled,
-            containerColor = if (canMerge) LimeXp else AmberGold,
-            shadowColor = if (canMerge) LimeXpDark else AmberGoldDark,
+            containerColor = if (isEvoMerge) com.example.game.Rarity.AWAKENED.color else if (canMerge) LimeXp else AmberGold,
+            shadowColor = if (isEvoMerge) ChiliRed else if (canMerge) LimeXpDark else AmberGoldDark,
             height = 48.dp,
             tag = "shop_offer_${offer.id}",
             modifier = Modifier.width(74.dp),

@@ -361,6 +361,32 @@ fun ArenaCanvas(
             )
         }
 
+        // Telegraphed Boss Danger Zones (foreshortened warning ring + filling inner circle)
+        for (dz in engine.dangerZones) {
+            val prog = (1f - (dz.life / dz.maxLife).coerceAtLeast(0f)).coerceIn(0f, 1f)
+            val rx = dz.radius * u
+            val ry = dz.radius * uz
+            val cx = sx(dz.x)
+            val cy = sy(dz.z)
+            val zCol = Color(dz.colorHex)
+            drawOval(
+                color = zCol.copy(alpha = 0.14f + prog * 0.18f),
+                topLeft = Offset(cx - rx, cy - ry),
+                size = Size(rx * 2f, ry * 2f),
+            )
+            drawOval(
+                color = zCol.copy(alpha = 0.24f + prog * 0.26f),
+                topLeft = Offset(cx - rx * prog, cy - ry * prog),
+                size = Size(rx * 2f * prog, ry * 2f * prog),
+            )
+            drawOval(
+                color = Color(0xFFFF4D6D).copy(alpha = 0.88f),
+                topLeft = Offset(cx - rx, cy - ry),
+                size = Size(rx * 2f, ry * 2f),
+                style = Stroke(width = 3.5f),
+            )
+        }
+
         // Wall floor shadows cast to bottom-right before upright geometry
         for (w in PlaygroundWorld.roomWalls) {
             val wl = sx(w.x - w.w / 2f)
@@ -668,21 +694,56 @@ private fun DrawScope.drawPickup25D(pk: WorldPickup, px: Float, py: Float, u: Fl
     val bob = sin(worldTime * 4f + pk.bobPhase) * 5f
     drawOval(Color.Black.copy(alpha = 0.28f), Offset(px - 10f, py + 2f), Size(20f, 8f))
     val gy = py - 12f + bob
-    if (pk.kind == PickupKind.HEAL) {
-        drawCircle(Color(0xFF4ADE80).copy(alpha = 0.26f), radius = u * 0.56f, center = Offset(px, gy))
-        drawRoundRect(Color(0xFF4ADE80), Offset(px - 10f, gy - 4f), Size(20f, 8f), CornerRadius(3f))
-        drawRoundRect(Color(0xFF4ADE80), Offset(px - 4f, gy - 10f), Size(8f, 20f), CornerRadius(3f))
-    } else {
-        drawCircle(Color(0xFF38BDF8).copy(alpha = 0.28f), radius = u * 0.56f, center = Offset(px, gy))
-        drawArc(
-            Color(0xFF38BDF8),
-            startAngle = 180f,
-            sweepAngle = 180f,
-            useCenter = false,
-            topLeft = Offset(px - 9f, gy - 9f),
-            size = Size(18f, 18f),
-            style = Stroke(5f, cap = StrokeCap.Round),
-        )
+    when (pk.kind) {
+        PickupKind.HEAL -> {
+            drawCircle(Color(0xFF4ADE80).copy(alpha = 0.26f), radius = u * 0.56f, center = Offset(px, gy))
+            drawRoundRect(Color(0xFF4ADE80), Offset(px - 10f, gy - 4f), Size(20f, 8f), CornerRadius(3f))
+            drawRoundRect(Color(0xFF4ADE80), Offset(px - 4f, gy - 10f), Size(8f, 20f), CornerRadius(3f))
+        }
+        PickupKind.MAGNET -> {
+            drawCircle(Color(0xFF38BDF8).copy(alpha = 0.28f), radius = u * 0.56f, center = Offset(px, gy))
+            drawArc(
+                Color(0xFF38BDF8),
+                startAngle = 180f,
+                sweepAngle = 180f,
+                useCenter = false,
+                topLeft = Offset(px - 9f, gy - 9f),
+                size = Size(18f, 18f),
+                style = Stroke(5f, cap = StrokeCap.Round),
+            )
+        }
+        PickupKind.FRENZY -> {
+            drawCircle(Color(0xFFF59E0B).copy(alpha = 0.30f), radius = u * 0.60f, center = Offset(px, gy))
+            val bolt = Path().apply {
+                moveTo(px + 2f, gy - 11f)
+                lineTo(px - 7f, gy + 1f)
+                lineTo(px - 1f, gy + 1f)
+                lineTo(px - 3f, gy + 11f)
+                lineTo(px + 7f, gy - 1f)
+                lineTo(px + 1f, gy - 1f)
+                close()
+            }
+            drawPath(bolt, Color(0xFFFDE047))
+            drawPath(bolt, Color(0xFF0C0F21), style = Stroke(1.8f))
+        }
+        PickupKind.FREEZE -> {
+            drawCircle(Color(0xFF38BDF8).copy(alpha = 0.32f), radius = u * 0.60f, center = Offset(px, gy))
+            val crystal = Path().apply {
+                moveTo(px, gy - 11f)
+                lineTo(px + 9f, gy)
+                lineTo(px, gy + 11f)
+                lineTo(px - 9f, gy)
+                close()
+            }
+            drawPath(crystal, Color(0xFF7DD3FC))
+            drawPath(crystal, Color.White, style = Stroke(2f))
+        }
+        PickupKind.GIANT -> {
+            drawCircle(Color(0xFFC084FC).copy(alpha = 0.32f), radius = u * 0.62f, center = Offset(px, gy))
+            drawCircle(Color(0xFFC084FC), radius = 9.5f, center = Offset(px, gy))
+            drawCircle(Color(0xFFFDE047), radius = 4.8f, center = Offset(px, gy))
+            drawCircle(Color(0xFF0C0F21), radius = 9.5f, center = Offset(px, gy), style = Stroke(2f))
+        }
     }
 }
 
@@ -877,6 +938,10 @@ private fun DrawScope.drawPlaygroundMinimap(engine: GameEngine) {
         if (e.dead) continue
         when {
             e.isBoss -> drawCircle(Color(0xFFFF4D6D), radius = 4.4f, center = Offset(mapX(e.x), mapY(e.z)))
+            e.isGoblin -> {
+                drawCircle(Color(0xFFFFD43B), radius = 3.4f, center = Offset(mapX(e.x), mapY(e.z)))
+                drawCircle(Color.White, radius = 1.4f, center = Offset(mapX(e.x), mapY(e.z)))
+            }
             e.isElite -> drawCircle(Color(0xFFFFB830), radius = 2.4f, center = Offset(mapX(e.x), mapY(e.z)))
             else -> drawCircle(Color(0xFFEF4444).copy(alpha = 0.72f), radius = 1.4f, center = Offset(mapX(e.x), mapY(e.z)))
         }

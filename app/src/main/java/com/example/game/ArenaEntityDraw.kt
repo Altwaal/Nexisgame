@@ -38,10 +38,11 @@ internal fun DrawScope.drawHero(
     engine: GameEngine,
     cx: Float,
     cy: Float,
-    u: Float,
+    baseU: Float,
 ) {
+    val u = if (engine.giantTimer > 0f) baseU * 1.24f else baseU
     val h = engine.hero
-    val jumpOffset = engine.jumpY * u * 0.72f
+    val jumpOffset = engine.jumpY * baseU * 0.72f
     val bob = if (engine.jumpY <= 0.01f) sin(engine.walkPhase * 2f) * u * 0.07f else 0f
     val drawY = cy - u * 0.40f - jumpOffset + bob
 
@@ -52,6 +53,23 @@ internal fun DrawScope.drawHero(
         topLeft = Offset(cx - u * 0.80f * shadowScale, cy - u * 0.06f),
         size = Size(u * 1.60f * shadowScale, u * 0.44f * shadowScale),
     )
+
+    if (engine.frenzyTimer > 0f) {
+        val pulse = 1.0f + sin(engine.worldTime * 12f) * 0.10f
+        drawOval(
+            color = Color(0xFFF59E0B).copy(alpha = 0.65f),
+            topLeft = Offset(cx - u * 1.12f * pulse, cy - u * 0.24f * pulse),
+            size = Size(u * 2.24f * pulse, u * 0.64f * pulse),
+            style = Stroke(3.2f),
+        )
+    }
+    if (engine.giantTimer > 0f) {
+        drawCircle(
+            color = Color(0xFFC084FC).copy(alpha = 0.22f),
+            radius = u * 1.18f,
+            center = Offset(cx, drawY - u * 0.15f),
+        )
+    }
 
     val hurting = engine.hurtTimer > 0f && engine.dashTimer <= 0f
     val flashWhite = hurting && ((engine.worldTime * 18f).toInt() % 2 == 0)
@@ -374,10 +392,13 @@ internal fun DrawScope.drawWeaponIconWorld(
     val accent = Color(w.type.accentHex)
     val swingBoost = if (w.swingProgress > 0f) sin(w.swingProgress * PI.toFloat()) * 46f else 0f
 
-    // Subtle rarity aura behind T2/T3/T4 weapons
+    // Subtle rarity aura behind T2/T3/T4/EVO weapons
     if (w.rarity != Rarity.COMMON) {
-        val glowAlpha = 0.18f + w.rarity.tier * 0.06f
-        drawCircle(w.rarity.color.copy(alpha = glowAlpha), radius = u * 0.62f, center = Offset(wx, wy))
+        val glowAlpha = 0.18f + w.rarity.tier * 0.07f
+        drawCircle(w.rarity.color.copy(alpha = glowAlpha), radius = u * 0.65f, center = Offset(wx, wy))
+        if (w.rarity == Rarity.AWAKENED) {
+            drawCircle(w.rarity.color.copy(alpha = 0.75f), radius = u * 0.74f, center = Offset(wx, wy), style = Stroke(2.4f))
+        }
     }
     if (w.swingProgress > 0.35f) {
         drawCircle(accent.copy(alpha = w.swingProgress * 0.25f), radius = u * 0.75f, center = Offset(wx, wy), style = Stroke(3f))
@@ -525,7 +546,6 @@ internal fun DrawScope.drawEnemyEntity(
     )
 
     if (e.isBoss) {
-        // Boss King Blob: 3D shaded royal slime + glowing magma core + jeweled crown + fierce grin
         val pulse = 1f + sin(worldTime * 4f) * 0.04f
         val br = r * pulse
         val bossBrush = Brush.radialGradient(
@@ -533,28 +553,104 @@ internal fun DrawScope.drawEnemyEntity(
             center = Offset(sx - br * 0.28f, y - br * 0.30f),
             radius = br * 1.25f,
         )
-        drawOval(bossBrush, Offset(sx - br * 1.06f, y - br * 0.92f), Size(br * 2.12f, br * 1.84f))
-        // Glowing molten core
-        drawCircle(Color(0xFFFF6B35).copy(alpha = 0.55f), radius = br * 0.46f, center = Offset(sx, y + br * 0.08f))
-        drawCircle(Color(0xFFFDE047).copy(alpha = 0.45f), radius = br * 0.22f, center = Offset(sx - br * 0.12f, y))
-        drawOval(Ink, Offset(sx - br * 1.06f, y - br * 0.92f), Size(br * 2.12f, br * 1.84f), style = Stroke(4f))
+        when (e.def.id) {
+            "boss_wyrm" -> {
+                // Inferno Wyrm: horned dragon skull + flame crest + glowing magma wings
+                val wingFlap = sin(worldTime * 8f) * br * 0.22f
+                val lw = Path().apply {
+                    moveTo(sx - br * 0.6f, y - br * 0.2f)
+                    lineTo(sx - br * 1.55f, y - br * 0.75f + wingFlap)
+                    lineTo(sx - br * 1.15f, y + br * 0.35f)
+                    close()
+                }
+                val rw = Path().apply {
+                    moveTo(sx + br * 0.6f, y - br * 0.2f)
+                    lineTo(sx + br * 1.55f, y - br * 0.75f + wingFlap)
+                    lineTo(sx + br * 1.15f, y + br * 0.35f)
+                    close()
+                }
+                drawPath(lw, Color(0xFFEA580C)); drawPath(lw, Ink, style = Stroke(3f))
+                drawPath(rw, Color(0xFFEA580C)); drawPath(rw, Ink, style = Stroke(3f))
+                drawOval(bossBrush, Offset(sx - br * 1.0f, y - br * 0.94f), Size(br * 2.0f, br * 1.84f))
+                drawCircle(Color(0xFFFDE047).copy(alpha = 0.55f), radius = br * 0.38f, center = Offset(sx, y + br * 0.14f))
+                drawOval(Ink, Offset(sx - br * 1.0f, y - br * 0.94f), Size(br * 2.0f, br * 1.84f), style = Stroke(4f))
+                val hornL = Path().apply { moveTo(sx - br * 0.45f, y - br * 0.7f); lineTo(sx - br * 0.95f, y - br * 1.55f); lineTo(sx - br * 0.12f, y - br * 0.85f); close() }
+                val hornR = Path().apply { moveTo(sx + br * 0.45f, y - br * 0.7f); lineTo(sx + br * 0.95f, y - br * 1.55f); lineTo(sx + br * 0.12f, y - br * 0.85f); close() }
+                drawPath(hornL, Color(0xFFFDE047)); drawPath(hornL, Ink, style = Stroke(3f))
+                drawPath(hornR, Color(0xFFFDE047)); drawPath(hornR, Ink, style = Stroke(3f))
+            }
+            "boss_titan" -> {
+                // Frost Titan: monolithic glacial golem + ice crown spikes
+                drawRoundRect(bossBrush, Offset(sx - br * 1.04f, y - br * 0.98f), Size(br * 2.08f, br * 1.92f), CornerRadius(br * 0.30f))
+                drawRoundRect(Color(0xFFE0F2FE).copy(alpha = 0.35f), Offset(sx - br * 0.8f, y - br * 0.8f), Size(br * 1.6f, br * 0.45f), CornerRadius(br * 0.15f))
+                drawRoundRect(Ink, Offset(sx - br * 1.04f, y - br * 0.98f), Size(br * 2.08f, br * 1.92f), CornerRadius(br * 0.30f), style = Stroke(4f))
+                val spire = Path().apply {
+                    moveTo(sx - br * 0.65f, y - br * 0.95f)
+                    lineTo(sx - br * 0.45f, y - br * 1.48f)
+                    lineTo(sx - br * 0.15f, y - br * 1.02f)
+                    lineTo(sx, y - br * 1.62f)
+                    lineTo(sx + br * 0.15f, y - br * 1.02f)
+                    lineTo(sx + br * 0.45f, y - br * 1.48f)
+                    lineTo(sx + br * 0.65f, y - br * 0.95f)
+                    close()
+                }
+                drawPath(spire, Color(0xFFBAE6FD)); drawPath(spire, Ink, style = Stroke(3f))
+            }
+            "boss_overlord" -> {
+                // Cyber Overlord: neon chassis + glowing visor + dual plasma antennae
+                drawLine(Color(0xFF2CE8F5), Offset(sx - br * 0.5f, y - br * 0.85f), Offset(sx - br * 0.72f, y - br * 1.48f), 5f, StrokeCap.Round)
+                drawLine(Color(0xFF2CE8F5), Offset(sx + br * 0.5f, y - br * 0.85f), Offset(sx + br * 0.72f, y - br * 1.48f), 5f, StrokeCap.Round)
+                drawCircle(Color(0xFF2CE8F5), radius = br * 0.12f, center = Offset(sx - br * 0.72f, y - br * 1.48f))
+                drawCircle(Color(0xFF2CE8F5), radius = br * 0.12f, center = Offset(sx + br * 0.72f, y - br * 1.48f))
+                drawOval(bossBrush, Offset(sx - br * 1.04f, y - br * 0.92f), Size(br * 2.08f, br * 1.84f))
+                drawOval(Ink, Offset(sx - br * 1.04f, y - br * 0.92f), Size(br * 2.08f, br * 1.84f), style = Stroke(4f))
+                drawRoundRect(Color(0xFF0F172A), Offset(sx - br * 0.66f, y - br * 0.36f), Size(br * 1.32f, br * 0.34f), CornerRadius(10f))
+                drawRoundRect(Color(0xFF2CE8F5), Offset(sx - br * 0.66f, y - br * 0.36f), Size(br * 1.32f, br * 0.34f), CornerRadius(10f), style = Stroke(2.5f))
+            }
+            else -> {
+                // King Blob: 3D shaded royal slime + glowing magma core + jeweled crown
+                drawOval(bossBrush, Offset(sx - br * 1.06f, y - br * 0.92f), Size(br * 2.12f, br * 1.84f))
+                drawCircle(Color(0xFFFF6B35).copy(alpha = 0.55f), radius = br * 0.46f, center = Offset(sx, y + br * 0.08f))
+                drawCircle(Color(0xFFFDE047).copy(alpha = 0.45f), radius = br * 0.22f, center = Offset(sx - br * 0.12f, y))
+                drawOval(Ink, Offset(sx - br * 1.06f, y - br * 0.92f), Size(br * 2.12f, br * 1.84f), style = Stroke(4f))
 
-        // Jeweled Golden Crown
-        val crown = Path().apply {
-            moveTo(sx - br * 0.56f, y - br * 0.72f)
-            lineTo(sx - br * 0.66f, y - br * 1.38f)
-            lineTo(sx - br * 0.24f, y - br * 1.00f)
-            lineTo(sx, y - br * 1.52f)
-            lineTo(sx + br * 0.24f, y - br * 1.00f)
-            lineTo(sx + br * 0.66f, y - br * 1.38f)
-            lineTo(sx + br * 0.56f, y - br * 0.72f)
-            close()
+                val crown = Path().apply {
+                    moveTo(sx - br * 0.56f, y - br * 0.72f)
+                    lineTo(sx - br * 0.66f, y - br * 1.38f)
+                    lineTo(sx - br * 0.24f, y - br * 1.00f)
+                    lineTo(sx, y - br * 1.52f)
+                    lineTo(sx + br * 0.24f, y - br * 1.00f)
+                    lineTo(sx + br * 0.66f, y - br * 1.38f)
+                    lineTo(sx + br * 0.56f, y - br * 0.72f)
+                    close()
+                }
+                drawPath(crown, Color(0xFFFFD43B))
+                drawPath(crown, Ink, style = Stroke(3.2f, join = StrokeJoin.Round))
+                drawCircle(Color(0xFFFF4D6D), radius = br * 0.09f, center = Offset(sx, y - br * 1.04f))
+                drawCircle(Color(0xFF38BDF8), radius = br * 0.07f, center = Offset(sx - br * 0.36f, y - br * 0.94f))
+                drawCircle(Color(0xFF38BDF8), radius = br * 0.07f, center = Offset(sx + br * 0.36f, y - br * 0.94f))
+            }
         }
-        drawPath(crown, Color(0xFFFFD43B))
-        drawPath(crown, Ink, style = Stroke(3.2f, join = StrokeJoin.Round))
-        drawCircle(Color(0xFFFF4D6D), radius = br * 0.09f, center = Offset(sx, y - br * 1.04f))
-        drawCircle(Color(0xFF38BDF8), radius = br * 0.07f, center = Offset(sx - br * 0.36f, y - br * 0.94f))
-        drawCircle(Color(0xFF38BDF8), radius = br * 0.07f, center = Offset(sx + br * 0.36f, y - br * 0.94f))
+    } else if (e.isGoblin) {
+        // Golden Loot Goblin: gleaming treasure sack + pointy ears + gold sparkle ring
+        val pulse = 1.0f + sin(worldTime * 10f) * 0.08f
+        drawOval(
+            color = Color(0xFFFFD43B).copy(alpha = 0.85f),
+            topLeft = Offset(sx - r * 1.25f * pulse, sy - r * 0.32f * pulse),
+            size = Size(r * 2.5f * pulse, r * 0.64f * pulse),
+            style = Stroke(3.2f),
+        )
+        // Treasure sack behind goblin
+        drawCircle(Color(0xFFD97706), radius = r * 0.72f, center = Offset(sx + r * 0.45f, y - r * 0.20f))
+        drawCircle(Ink, radius = r * 0.72f, center = Offset(sx + r * 0.45f, y - r * 0.20f), style = Stroke(2.4f))
+        // Pointy ears
+        val earL = Path().apply { moveTo(sx - r * 0.6f, y - r * 0.25f); lineTo(sx - r * 1.22f, y - r * 0.68f); lineTo(sx - r * 0.38f, y - r * 0.56f); close() }
+        val earR = Path().apply { moveTo(sx + r * 0.6f, y - r * 0.25f); lineTo(sx + r * 1.22f, y - r * 0.68f); lineTo(sx + r * 0.38f, y - r * 0.56f); close() }
+        drawPath(earL, base); drawPath(earL, Ink, style = Stroke(2.2f))
+        drawPath(earR, base); drawPath(earR, Ink, style = Stroke(2.2f))
+        // Golden body
+        drawOval(Brush.radialGradient(listOf(Color(0xFFFEF08A), base, dark), Offset(sx - r * 0.2f, y - r * 0.25f), r * 1.1f), Offset(sx - r * 0.88f, y - r * 0.82f), Size(r * 1.76f, r * 1.62f))
+        drawOval(Ink, Offset(sx - r * 0.88f, y - r * 0.82f), Size(r * 1.76f, r * 1.62f), style = Stroke(2.8f))
     } else {
         when (e.def.shape) {
             "dasher", "wyrm" -> {
@@ -709,13 +805,35 @@ internal fun DrawScope.drawEnemyEntity(
     drawLine(Ink, Offset(sx - r * 0.48f, eyeY - r * 0.24f), Offset(sx - r * 0.14f, eyeY - r * 0.10f), (r * 0.10f).coerceAtLeast(2f), StrokeCap.Round)
     drawLine(Ink, Offset(sx + r * 0.48f, eyeY - r * 0.24f), Offset(sx + r * 0.14f, eyeY - r * 0.10f), (r * 0.10f).coerceAtLeast(2f), StrokeCap.Round)
 
-    if (!e.isBoss && ((e.hp < e.maxHp && e.maxHp >= 35f) || e.isElite)) {
+    // Ice block tint when monster is frozen
+    if (e.freezeTimer > 0f) {
+        drawRoundRect(
+            color = Color(0xFF38BDF8).copy(alpha = 0.42f),
+            topLeft = Offset(sx - r * 1.02f, y - r * 0.98f),
+            size = Size(r * 2.04f, r * 1.92f),
+            cornerRadius = CornerRadius(r * 0.28f),
+        )
+        drawRoundRect(
+            color = Color(0xFFE0F2FE).copy(alpha = 0.85f),
+            topLeft = Offset(sx - r * 1.02f, y - r * 0.98f),
+            size = Size(r * 2.04f, r * 1.92f),
+            cornerRadius = CornerRadius(r * 0.28f),
+            style = Stroke(width = 2.4f),
+        )
+    }
+
+    if (!e.isBoss && ((e.hp < e.maxHp && e.maxHp >= 35f) || e.isElite || e.isGoblin)) {
         val bw = r * 1.9f
-        val bh = if (e.isElite) 6.5f else 5.2f
+        val bh = if (e.isElite || e.isGoblin) 6.5f else 5.2f
         val bx = sx - bw / 2f
         val by = y - r - 12f
         val ratio = (e.hp / e.maxHp).coerceIn(0f, 1f)
         drawRoundRect(Color(0xFF0A0D1C).copy(alpha = 0.85f), Offset(bx - 1.5f, by - 1.5f), Size(bw + 3f, bh + 3f), CornerRadius(4f))
-        drawRoundRect(if (e.isElite) Color(0xFFFFB830) else Color(0xFFFF4D6D), Offset(bx, by), Size(bw * ratio, bh), CornerRadius(3f))
+        val barColor = when {
+            e.isGoblin -> Color(0xFFFFD43B)
+            e.isElite -> Color(0xFFFFB830)
+            else -> Color(0xFFFF4D6D)
+        }
+        drawRoundRect(barColor, Offset(bx, by), Size(bw * ratio, bh), CornerRadius(3f))
     }
 }

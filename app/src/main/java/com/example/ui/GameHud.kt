@@ -262,6 +262,31 @@ fun GameHud(
                             )
                         }
                     }
+                    if (hud.biomePerk.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = hud.biomePerk,
+                            color = CreamParchment.copy(alpha = 0.86f),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                        )
+                    }
+                    if (hud.frenzyTimer > 0f || hud.giantTimer > 0f || hud.freezeTimer > 0f) {
+                        Spacer(Modifier.height(3.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (hud.frenzyTimer > 0f) {
+                                StatBadge(icon = Icons.Rounded.Bolt, value = "FRENZY ${hud.frenzyTimer.toInt() + 1}s", tint = AmberGold)
+                            }
+                            if (hud.giantTimer > 0f) {
+                                StatBadge(value = "GIANT ${hud.giantTimer.toInt() + 1}s", tint = Color(0xFFC084FC))
+                            }
+                            if (hud.freezeTimer > 0f) {
+                                StatBadge(value = "FREEZE ${hud.freezeTimer.toInt() + 1}s", tint = NexiCyan)
+                            }
+                        }
+                    }
                 }
 
                 // Right: Music + Sound + Pause icon buttons (48dp touch targets)

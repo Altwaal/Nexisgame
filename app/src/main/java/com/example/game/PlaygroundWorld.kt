@@ -13,6 +13,7 @@ data class BiomePad(
     val d: Float,
     val floorHex: Long,
     val borderHex: Long,
+    val perkDesc: String,
 )
 
 data class RoomCenter(val x: Float, val z: Float)
@@ -55,14 +56,14 @@ object PlaygroundWorld {
     )
 
     val biomePads = listOf(
-        BiomePad("Lava Foundry", -58f, -58f, 52f, 52f, 0xFF4B1D1D, 0xFFFF6B35),
-        BiomePad("Frost Garden", 58f, -58f, 52f, 52f, 0xFF163349, 0xFF38BDF8),
-        BiomePad("Neon Arcade", -58f, 58f, 52f, 52f, 0xFF2E1A47, 0xFFC084FC),
-        BiomePad("Mossy Ruins", 58f, 58f, 52f, 52f, 0xFF16382B, 0xFF2ED573),
-        BiomePad("Crystal Cavern", -58f, 0f, 52f, 56f, 0xFF241C42, 0xFFEB59D9),
-        BiomePad("Desert Oasis", 58f, 0f, 52f, 56f, 0xFF5C4526, 0xFFFAC740),
-        BiomePad("North Citadel", 0f, -58f, 56f, 52f, 0xFF2E364D, 0xFFFAD152),
-        BiomePad("Campfire Vault", 0f, 58f, 56f, 52f, 0xFF332921, 0xFFF59438),
+        BiomePad("Lava Foundry", -58f, -58f, 52f, 52f, 0xFF4B1D1D, 0xFFFF6B35, "+22% DMG • Burns Foes"),
+        BiomePad("Frost Garden", 58f, -58f, 52f, 52f, 0xFF163349, 0xFF38BDF8, "Chills Foes -28% SPD"),
+        BiomePad("Neon Arcade", -58f, 58f, 52f, 52f, 0xFF2E1A47, 0xFFC084FC, "+22% ATK SPD • Fast CD"),
+        BiomePad("Mossy Ruins", 58f, 58f, 52f, 52f, 0xFF16382B, 0xFF2ED573, "+2.2 HP/s Regen"),
+        BiomePad("Crystal Cavern", -58f, 0f, 52f, 56f, 0xFF241C42, 0xFFEB59D9, "+20% Crit Chance"),
+        BiomePad("Desert Oasis", 58f, 0f, 52f, 56f, 0xFF5C4526, 0xFFFAC740, "+35% Gold & XP"),
+        BiomePad("North Citadel", 0f, -58f, 56f, 52f, 0xFF2E364D, 0xFFFAD152, "+20% Armor & KB"),
+        BiomePad("Campfire Vault", 0f, 58f, 56f, 52f, 0xFF332921, 0xFFF59438, "+16% Speed & Magnet"),
     )
 
     val roomCenters = listOf(
@@ -94,16 +95,24 @@ object PlaygroundWorld {
         Teleporter(0f, 76f, 0f, -76f, 0xFF34D399),
     )
 
-    fun currentBiomeName(x: Float, z: Float): String {
+    fun currentBiomePad(x: Float, z: Float): BiomePad? {
         for (b in biomePads) {
-            if (abs(x - b.x) < b.w / 2f && abs(z - b.z) < b.d / 2f) return b.name
+            if (abs(x - b.x) < b.w / 2f && abs(z - b.z) < b.d / 2f) return b
         }
+        return null
+    }
+
+    fun currentBiomeName(x: Float, z: Float): String {
+        currentBiomePad(x, z)?.let { return it.name }
         return when {
             z < -18f -> "North Hall"
             z > 18f -> "South Plaza"
             else -> "Center Courtyard"
         }
     }
+
+    fun currentBiomePerk(x: Float, z: Float): String =
+        currentBiomePad(x, z)?.perkDesc ?: "Open Hub"
 
     fun resolveWalls(x: Float, z: Float, r: Float): Pair<Float, Float> {
         var nx = x.coerceIn(-ARENA_HALF + r, ARENA_HALF - r)

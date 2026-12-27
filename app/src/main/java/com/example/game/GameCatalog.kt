@@ -19,6 +19,10 @@ object GameCatalog {
         TrophyDef("combo25", "Combo King", "Reach a x25 bonk combo"),
         TrophyDef("wave5", "Boss Slayer", "Defeat a Wave 5+ Boss"),
         TrophyDef("rich", "Gold Hoarder", "Hold 120+ gold in a run"),
+        TrophyDef("goblin", "Goblin Hunter", "Catch a Golden Loot Goblin", 15),
+        TrophyDef("evolve", "Awakened Arsenal", "Evolve any weapon to EVO", 20),
+        TrophyDef("frenzy", "Overdrive", "Grab a Frenzy or Giant orb", 12),
+        TrophyDef("wave10", "Apex Legend", "Clear Wave 10", 25),
     )
 
     // Exact 31-monster roster from Nexi's Playground spec (6 originals + 25 biome monsters)
