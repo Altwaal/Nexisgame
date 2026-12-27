@@ -1,0 +1,745 @@
+package com.example.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.game.GameCatalog
+import com.example.game.HudSnapshot
+import com.example.game.ShopOffer
+import com.example.game.UpgradeCard
+import com.example.ui.theme.AmberGold
+import com.example.ui.theme.AmberGoldDark
+import com.example.ui.theme.ChiliRed
+import com.example.ui.theme.CreamMuted
+import com.example.ui.theme.CreamParchment
+import com.example.ui.theme.InkDark
+import com.example.ui.theme.LimeXp
+import com.example.ui.theme.LimeXpDark
+import com.example.ui.theme.NexiCyan
+import com.example.ui.theme.NexiCyanDark
+import com.example.ui.theme.NightPlum
+import com.example.ui.theme.SurfacePlum
+import com.example.ui.theme.SurfacePlumElevated
+
+@Composable
+fun DraftOverlay(
+    title: String,
+    subtitle: String,
+    choices: List<UpgradeCard>,
+    accent: Color,
+    onPick: (UpgradeCard) -> Unit,
+) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NightPlum.copy(alpha = 0.84f))
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val isLandscape = maxWidth > maxHeight
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = if (isLandscape) 780.dp else 480.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(SurfacePlum)
+                .border(3.dp, accent, RoundedCornerShape(24.dp))
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(text = title, color = accent, style = MaterialTheme.typography.headlineMedium)
+            Spacer(Modifier.height(2.dp))
+            Text(text = subtitle, color = CreamMuted, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(12.dp))
+
+            if (isLandscape) {
+                // 3 wide side-by-side draft cards for sideways play
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    choices.forEach { card ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("draft_card_${card.id}")
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(SurfacePlumElevated)
+                                .border(2.5.dp, card.rarity.color, RoundedCornerShape(16.dp))
+                                .clickable { onPick(card) }
+                                .padding(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(card.rarity.color.copy(alpha = 0.2f))
+                                    .border(2.dp, card.rarity.color, RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = upgradeIcon(card.iconKey),
+                                    contentDescription = card.title,
+                                    tint = card.rarity.color,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            RarityPill(card.rarity.label, card.rarity.color)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = card.title,
+                                color = CreamParchment,
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = card.subtitle,
+                                color = LimeXp,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    choices.forEach { card ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("draft_card_${card.id}")
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(SurfacePlumElevated)
+                                .border(2.5.dp, card.rarity.color, RoundedCornerShape(16.dp))
+                                .clickable { onPick(card) }
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(card.rarity.color.copy(alpha = 0.2f))
+                                    .border(2.dp, card.rarity.color, RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = upgradeIcon(card.iconKey),
+                                    contentDescription = card.title,
+                                    tint = card.rarity.color,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(card.title, color = CreamParchment, style = MaterialTheme.typography.titleMedium)
+                                    RarityPill(card.rarity.label, card.rarity.color)
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Text(card.subtitle, color = LimeXp, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ShopScreen(
+    hud: HudSnapshot,
+    onBuy: (Int) -> Unit,
+    onReroll: () -> Unit,
+    onSellWeapon: (Int) -> Unit,
+    onNextWave: () -> Unit,
+) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NightPlum.copy(alpha = 0.96f))
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        val isLandscape = maxWidth > maxHeight
+        if (isLandscape) {
+            // Sideways 2-Column Shop Layout
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Left Pane: Header + 2-column Grid of Shop Offers
+                Column(
+                    modifier = Modifier
+                        .weight(0.64f)
+                        .fillMaxHeight(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = stringResource(R.string.label_wave_shop),
+                                color = AmberGold,
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                            RarityPill("Wave ${hud.wave} Cleared!", LimeXp)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(SurfacePlum)
+                                .border(2.dp, AmberGold, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(Icons.Rounded.MonetizationOn, null, tint = AmberGold, modifier = Modifier.size(16.dp))
+                            Text("${hud.gold}", color = AmberGold, style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        hud.shopOffers.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                pair.forEach { offer ->
+                                    ShopOfferRow(
+                                        offer = offer,
+                                        hud = hud,
+                                        onBuy = onBuy,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+
+                // Right Pane: Stats + Equipped Weapons (Sell) + Reroll & Next Wave
+                Column(
+                    modifier = Modifier
+                        .weight(0.36f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(SurfacePlum)
+                        .border(2.dp, InkDark, RoundedCornerShape(18.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SurfacePlumElevated)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                    ) {
+                        MiniStat("HP", "${hud.stats.maxHp.toInt()}")
+                        MiniStat("DMG", "${(hud.stats.dmgMult * 100).toInt()}%")
+                        MiniStat("SPD", "${hud.stats.speed.toInt()}")
+                        MiniStat("SHD", "${hud.stats.maxShield}")
+                    }
+
+                    Column {
+                        Text(
+                            text = "WEAPONS (${hud.weapons.size}/${GameCatalog.MAX_WEAPONS}) Tap=Sell",
+                            color = CreamMuted,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            hud.weapons.forEach { w ->
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("sell_weapon_${w.id}")
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(SurfacePlumElevated)
+                                        .border(2.dp, w.rarity.color, RoundedCornerShape(10.dp))
+                                        .clickable(enabled = hud.weapons.size > 1) { onSellWeapon(w.id) }
+                                        .padding(4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    WeaponGlyphBadge(w.type, w.rarity.color, Modifier.size(32.dp))
+                                    Text(w.rarity.label, color = w.rarity.color, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp))
+                                    if (hud.weapons.size > 1) {
+                                        Text("+${w.sellValue}", color = AmberGold, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ComicButton(
+                            text = "REROLL (${hud.rerollCost})",
+                            onClick = onReroll,
+                            enabled = hud.gold >= hud.rerollCost,
+                            icon = Icons.Rounded.Refresh,
+                            containerColor = NexiCyan,
+                            shadowColor = NexiCyanDark,
+                            height = 48.dp,
+                            tag = "reroll_button",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        ComicButton(
+                            text = stringResource(R.string.action_next_wave),
+                            onClick = onNextWave,
+                            icon = Icons.Rounded.PlayArrow,
+                            containerColor = LimeXp,
+                            shadowColor = LimeXpDark,
+                            height = 50.dp,
+                            tag = "next_wave_button",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        } else {
+            // Portrait Shop Layout
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 560.dp)
+                    .align(Alignment.Center),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(stringResource(R.string.label_wave_shop), color = AmberGold, style = MaterialTheme.typography.headlineMedium)
+                        Text("Wave ${hud.wave} Cleared!", color = LimeXp, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(SurfacePlum)
+                            .border(2.dp, AmberGold, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Rounded.MonetizationOn, null, tint = AmberGold, modifier = Modifier.size(18.dp))
+                        Text("${hud.gold}", color = AmberGold, style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SurfacePlum)
+                            .border(1.5.dp, InkDark, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                    ) {
+                        MiniStat("HP", "${hud.stats.maxHp.toInt()}")
+                        MiniStat("DMG", "${(hud.stats.dmgMult * 100).toInt()}%")
+                        MiniStat("SPD", "${hud.stats.speed.toInt()}")
+                        MiniStat("CRIT", "${(hud.stats.critChance * 100).toInt()}%")
+                        MiniStat("SHD", "${hud.stats.maxShield}")
+                    }
+                    hud.shopOffers.forEach { offer ->
+                        ShopOfferRow(offer = offer, hud = hud, onBuy = onBuy, modifier = Modifier.fillMaxWidth())
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text("EQUIPPED (${hud.weapons.size}/${GameCatalog.MAX_WEAPONS}) — Tap to Sell", color = CreamMuted, style = MaterialTheme.typography.labelSmall)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        hud.weapons.forEach { w ->
+                            Column(
+                                modifier = Modifier
+                                    .testTag("sell_weapon_${w.id}")
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(SurfacePlumElevated)
+                                    .border(2.dp, w.rarity.color, RoundedCornerShape(12.dp))
+                                    .clickable(enabled = hud.weapons.size > 1) { onSellWeapon(w.id) }
+                                    .padding(6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                WeaponGlyphBadge(w.type, w.rarity.color, Modifier.size(38.dp))
+                                Spacer(Modifier.height(2.dp))
+                                Text(w.rarity.label, color = w.rarity.color, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp))
+                                if (hud.weapons.size > 1) {
+                                    Text("+${w.sellValue}", color = AmberGold, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp))
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ComicButton(
+                        text = "REROLL (${hud.rerollCost})",
+                        onClick = onReroll,
+                        enabled = hud.gold >= hud.rerollCost,
+                        icon = Icons.Rounded.Refresh,
+                        containerColor = NexiCyan,
+                        shadowColor = NexiCyanDark,
+                        tag = "reroll_button",
+                        modifier = Modifier.weight(1f),
+                    )
+                    ComicButton(
+                        text = stringResource(R.string.action_next_wave),
+                        onClick = onNextWave,
+                        icon = Icons.Rounded.PlayArrow,
+                        containerColor = LimeXp,
+                        shadowColor = LimeXpDark,
+                        tag = "next_wave_button",
+                        modifier = Modifier.weight(1.25f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShopOfferRow(
+    offer: ShopOffer,
+    hud: HudSnapshot,
+    onBuy: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val canAfford = !offer.purchased && hud.gold >= offer.price
+    val isWeapon = offer is ShopOffer.WeaponOffer
+    val canMerge = offer is ShopOffer.WeaponOffer && offer.canMerge
+    val slotFull = offer is ShopOffer.WeaponOffer && !offer.canMerge && hud.weapons.size >= GameCatalog.MAX_WEAPONS
+    val enabled = canAfford && !slotFull
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (offer.purchased) SurfacePlum.copy(alpha = 0.4f) else SurfacePlum)
+            .border(
+                2.dp,
+                if (canMerge && !offer.purchased) LimeXp else offer.rarity.color.copy(alpha = if (offer.purchased) 0.3f else 0.9f),
+                RoundedCornerShape(14.dp),
+            )
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when (offer) {
+            is ShopOffer.WeaponOffer -> {
+                WeaponGlyphBadge(offer.weaponType, offer.rarity.color, Modifier.size(38.dp))
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            offer.weaponType.displayName,
+                            color = CreamParchment,
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        RarityPill(if (canMerge && !offer.purchased) "MERGE" else offer.rarity.label, if (canMerge && !offer.purchased) LimeXp else offer.rarity.color)
+                    }
+                    Text(
+                        offer.weaponType.desc,
+                        color = CreamMuted,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            is ShopOffer.ItemOffer -> {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(offer.rarity.color.copy(alpha = 0.2f))
+                        .border(2.dp, offer.rarity.color, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(upgradeIcon(offer.item.iconKey), offer.item.name, tint = offer.rarity.color, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            offer.item.name,
+                            color = CreamParchment,
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        RarityPill(offer.rarity.label, offer.rarity.color)
+                    }
+                    Text(
+                        offer.item.desc,
+                        color = LimeXp,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.width(6.dp))
+
+        ComicButton(
+            text = when {
+                offer.purchased -> "OWNED"
+                slotFull -> "FULL"
+                isWeapon && canMerge -> "UP ${offer.price}"
+                else -> "${offer.price}"
+            },
+            onClick = { onBuy(offer.id) },
+            enabled = enabled,
+            containerColor = if (canMerge) LimeXp else AmberGold,
+            shadowColor = if (canMerge) LimeXpDark else AmberGoldDark,
+            height = 48.dp,
+            tag = "shop_offer_${offer.id}",
+            modifier = Modifier.width(74.dp),
+        )
+    }
+}
+
+@Composable
+private fun MiniStat(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, color = CreamMuted, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp))
+        Text(value, color = CreamParchment, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp))
+    }
+}
+
+@Composable
+fun PauseOverlay(
+    hud: HudSnapshot,
+    onResume: () -> Unit,
+    onRestart: () -> Unit,
+    onHome: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NightPlum.copy(alpha = 0.8f))
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .verticalScroll(rememberScrollState())
+                .clip(RoundedCornerShape(24.dp))
+                .background(SurfacePlum)
+                .border(3.dp, NexiCyan, RoundedCornerShape(24.dp))
+                .padding(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(stringResource(R.string.label_paused), color = NexiCyan, style = MaterialTheme.typography.headlineMedium)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                MiniStat("WAVE", "${hud.wave}")
+                MiniStat("KOs", "${hud.kills}")
+                MiniStat("GOLD", "${hud.gold}")
+                MiniStat("LVL", "${hud.level}")
+            }
+            ComicButton(
+                text = stringResource(R.string.action_resume),
+                onClick = onResume,
+                icon = Icons.Rounded.PlayArrow,
+                containerColor = LimeXp,
+                shadowColor = LimeXpDark,
+                height = 50.dp,
+                tag = "resume_button",
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ComicButton(
+                    text = stringResource(R.string.action_retry),
+                    onClick = onRestart,
+                    icon = Icons.Rounded.Replay,
+                    containerColor = AmberGold,
+                    shadowColor = AmberGoldDark,
+                    height = 50.dp,
+                    tag = "restart_button",
+                    modifier = Modifier.weight(1f),
+                )
+                ComicButton(
+                    text = stringResource(R.string.action_home),
+                    onClick = onHome,
+                    icon = Icons.Rounded.Close,
+                    containerColor = SurfacePlumElevated,
+                    shadowColor = InkDark,
+                    contentColor = CreamParchment,
+                    height = 50.dp,
+                    tag = "home_button",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun EndRunOverlay(
+    hud: HudSnapshot,
+    onRetry: () -> Unit,
+    onHome: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NightPlum.copy(alpha = 0.88f))
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 480.dp)
+                .verticalScroll(rememberScrollState())
+                .clip(RoundedCornerShape(24.dp))
+                .background(SurfacePlum)
+                .border(3.dp, ChiliRed, RoundedCornerShape(24.dp))
+                .padding(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(R.string.label_game_over),
+                    color = ChiliRed,
+                    style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp),
+                )
+                if (hud.newRecord) RarityPill("NEW RECORD!", AmberGold)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(SurfacePlumElevated)
+                    .padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+            ) {
+                MiniStat("WAVE", "${hud.wave}")
+                MiniStat("KOs", "${hud.kills}")
+                MiniStat("LVL", "${hud.level}")
+                MiniStat("COMBO", "x${hud.maxCombo}")
+            }
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(InkDark)
+                    .border(2.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, null, tint = Color(0xFFE2E8F0), modifier = Modifier.size(18.dp))
+                Text(
+                    text = "+${hud.silverEarnedLastRun} SILVER EARNED",
+                    color = CreamParchment,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ComicButton(
+                    text = stringResource(R.string.action_retry),
+                    onClick = onRetry,
+                    icon = Icons.Rounded.Replay,
+                    containerColor = AmberGold,
+                    shadowColor = AmberGoldDark,
+                    height = 50.dp,
+                    tag = "retry_button",
+                    modifier = Modifier.weight(1.2f),
+                )
+                ComicButton(
+                    text = stringResource(R.string.action_home),
+                    onClick = onHome,
+                    icon = Icons.Rounded.Close,
+                    containerColor = SurfacePlumElevated,
+                    shadowColor = InkDark,
+                    contentColor = CreamParchment,
+                    height = 50.dp,
+                    tag = "gameover_home_button",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}

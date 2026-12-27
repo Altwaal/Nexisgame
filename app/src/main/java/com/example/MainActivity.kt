@@ -1,0 +1,254 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.game.ArenaCanvas
+import com.example.game.GameScreen
+import com.example.game.GameViewModel
+import com.example.ui.DraftOverlay
+import com.example.ui.EndRunOverlay
+import com.example.ui.GameHud
+import com.example.ui.PauseOverlay
+import com.example.ui.ShopScreen
+import com.example.ui.TitleScreen
+import com.example.ui.theme.AmberGold
+import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.theme.NexiCyan
+import com.example.ui.theme.NightPlum
+import kotlin.math.hypot
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            MyApplicationTheme {
+                NexisPlaygroundApp()
+            }
+        }
+    }
+}
+
+@Composable
+private fun NexisPlaygroundApp(vm: GameViewModel = viewModel()) {
+    val engine = vm.engine
+    val hud by vm.hudState.collectAsStateWithLifecycle()
+    val records by vm.records.collectAsStateWithLifecycle()
+    val density = LocalDensity.current
+    val maxStickPx = with(density) { 54.dp.toPx() }
+
+    var frameTick by remember { mutableLongStateOf(0L) }
+    var joyOrigin by remember { mutableStateOf<Offset?>(null) }
+    var joyKnob by remember { mutableStateOf<Offset?>(null) }
+
+    // Pause automatically when app moves to background
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                engine.pauseGame()
+                engine.soundEngine.isPlayingMusic = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Back button behavior per screen
+    BackHandler(enabled = hud.screen != GameScreen.TITLE) {
+        when (hud.screen) {
+            GameScreen.PLAYING -> engine.pauseGame()
+            GameScreen.PAUSED -> engine.resumeGame()
+            else -> engine.returnToTitle()
+        }
+    }
+
+    // Fixed-step frame loop
+    LaunchedEffect(engine) {
+        var lastNanos = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { now ->
+                val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                lastNanos = now
+                engine.update(dt)
+                frameTick++
+            }
+        }
+    }
+
+    // Clear joystick when leaving active play
+    LaunchedEffect(hud.screen) {
+        if (hud.screen != GameScreen.PLAYING) {
+            joyOrigin = null
+            joyKnob = null
+            engine.moveInputX = 0f
+            engine.moveInputZ = 0f
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NightPlum),
+    ) {
+        if (hud.screen != GameScreen.TITLE) {
+            // World Canvas + floating virtual thumbstick layer
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(hud.screen) {
+                        if (hud.screen != GameScreen.PLAYING) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            // Reserve bottom-right corner for Dash / Signature Ability buttons
+                            val isButtonZone = down.position.x > size.width - 210.dp.toPx() &&
+                                down.position.y > size.height - 130.dp.toPx()
+                            if (isButtonZone) return@awaitEachGesture
+
+                            val origin = down.position
+                            joyOrigin = origin
+                            joyKnob = origin
+                            engine.moveInputX = 0f
+                            engine.moveInputZ = 0f
+
+                            try {
+                                do {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                    if (change != null && change.pressed) {
+                                        val dx = change.position.x - origin.x
+                                        val dz = change.position.y - origin.y
+                                        val dist = hypot(dx, dz)
+                                        val clamped = dist.coerceAtMost(maxStickPx)
+                                        if (dist > 0.5f) {
+                                            val ux = dx / dist
+                                            val uz = dz / dist
+                                            joyKnob = Offset(origin.x + ux * clamped, origin.y + uz * clamped)
+                                            val norm = clamped / maxStickPx
+                                            engine.moveInputX = ux * norm
+                                            engine.moveInputZ = uz * norm
+                                        }
+                                        change.consume()
+                                    } else {
+                                        break
+                                    }
+                                } while (true)
+                            } finally {
+                                joyOrigin = null
+                                joyKnob = null
+                                engine.moveInputX = 0f
+                                engine.moveInputZ = 0f
+                            }
+                        }
+                    },
+            ) {
+                ArenaCanvas(engine = engine, frameTick = frameTick)
+            }
+
+            GameHud(
+                hud = hud,
+                joyOrigin = joyOrigin,
+                joyKnob = joyKnob,
+                onPause = { engine.pauseGame() },
+                onToggleSound = { vm.toggleSound() },
+                onToggleMusic = { vm.toggleMusic() },
+                onDash = { engine.triggerDash() },
+                onSlam = { engine.triggerSlam() },
+            )
+        }
+
+        when (hud.screen) {
+            GameScreen.TITLE -> {
+                TitleScreen(
+                    selectedHero = hud.hero,
+                    difficulty = hud.difficulty,
+                    records = records,
+                    soundEnabled = hud.soundEnabled,
+                    musicEnabled = hud.musicEnabled,
+                    onSelectHero = { engine.selectHero(it) },
+                    onSelectDifficulty = { vm.selectDifficulty(it) },
+                    onBuyMetaUpgrade = { vm.buyMetaUpgrade(it) },
+                    onPlay = { engine.startNewRun(hud.hero) },
+                    onToggleSound = { vm.toggleSound() },
+                    onToggleMusic = { vm.toggleMusic() },
+                )
+            }
+
+            GameScreen.LEVEL_UP -> {
+                DraftOverlay(
+                    title = hud.draftTitle,
+                    subtitle = hud.draftSubtitle,
+                    choices = hud.draftChoices,
+                    accent = AmberGold,
+                    onPick = { engine.selectDraftCard(it) },
+                )
+            }
+
+            GameScreen.SHRINE_BLESSING -> {
+                DraftOverlay(
+                    title = hud.draftTitle,
+                    subtitle = hud.draftSubtitle,
+                    choices = hud.draftChoices,
+                    accent = NexiCyan,
+                    onPick = { engine.selectDraftCard(it) },
+                )
+            }
+
+            GameScreen.SHOP -> {
+                ShopScreen(
+                    hud = hud,
+                    onBuy = { engine.buyShopOffer(it) },
+                    onReroll = { engine.rerollShop() },
+                    onSellWeapon = { engine.sellWeapon(it) },
+                    onNextWave = { engine.startNextWaveFromShop() },
+                )
+            }
+
+            GameScreen.PAUSED -> {
+                PauseOverlay(
+                    hud = hud,
+                    onResume = { engine.resumeGame() },
+                    onRestart = { engine.startNewRun(hud.hero) },
+                    onHome = { engine.returnToTitle() },
+                )
+            }
+
+            GameScreen.GAME_OVER, GameScreen.VICTORY -> {
+                EndRunOverlay(
+                    hud = hud,
+                    onRetry = { engine.startNewRun(hud.hero) },
+                    onHome = { engine.returnToTitle() },
+                )
+            }
+
+            GameScreen.PLAYING -> Unit
+        }
+    }
+}
