@@ -74,10 +74,23 @@ class GameEngine(
 
     // Wave & progression
     var wave = 1
-    var waveTime = 22f
-    var spawnTimer = 0.45f
+    var waveTime = 60f
+    var runElapsedTime = 0f
+    var spawnTimer = 0.25f
     var bossSpawned = false
     var fireHealTick = 0f
+
+    fun currentWaveProgress(): Float {
+        val dur = GameCatalog.waveDuration(wave).coerceAtLeast(1f)
+        return (1f - (waveTime / dur)).coerceIn(0f, 1f)
+    }
+
+    fun currentThreatMultiplier(): Float {
+        val waveIdx = (wave - 1).coerceAtLeast(0)
+        return 1f + waveIdx * 0.25f + (runElapsedTime / 90f) * 0.25f + currentWaveProgress() * 0.20f
+    }
+
+    fun maxActiveEnemies(): Int = (32 + wave * 7).coerceAtMost(115)
 
     var xp = 0f
     var xpToNext = 32f
@@ -206,6 +219,7 @@ class GameEngine(
         shakeMag = 0f
         hitstopTimer = 0f
         wave = 1
+        runElapsedTime = 0f
         xp = 0f
         xpToNext = 32f
         level = 1
@@ -233,7 +247,7 @@ class GameEngine(
     private fun startWave(waveNum: Int) {
         wave = waveNum
         waveTime = GameCatalog.waveDuration(waveNum)
-        spawnTimer = 0.45f
+        spawnTimer = 0.25f
         bossSpawned = false
         soundEngine.isBossWave = waveNum % 5 == 0
         soundEngine.isPlayingMusic = true
@@ -249,6 +263,13 @@ class GameEngine(
 
         spawnWaveCrates()
         spawnShrine()
+
+        // Immediate opening swarm so combat begins right away in the larger arena
+        val initialPack = (4 + waveNum).coerceAtMost(14)
+        repeat(initialPack) {
+            spawnEnemy(GameCatalog.pickEnemyDef(waveNum, rng))
+        }
+
         screen = GameScreen.PLAYING
         soundEngine.play(SoundEngine.Sfx.WAVE_CLEAR, 0.45f)
         if (wave % 5 == 0) showToast("BOSS WAVE $wave!")
@@ -257,16 +278,16 @@ class GameEngine(
 
     private fun spawnShrine() {
         val rc = PlaygroundWorld.roomCenters.random(rng)
-        shrine = Shrine(rc.x + rng.nextFloat() * 5f - 2.5f, rc.z + rng.nextFloat() * 5f - 2.5f)
+        shrine = Shrine(rc.x + rng.nextFloat() * 10f - 5f, rc.z + rng.nextFloat() * 10f - 5f)
     }
 
     private fun spawnWaveCrates() {
         crates.clear()
-        for (i in 0 until 14) {
-            val isChest = i == 0
+        for (i in 0 until 24) {
+            val isChest = i == 0 || i == 8
             val rc = PlaygroundWorld.roomCenters[i % PlaygroundWorld.roomCenters.size]
-            val cx = rc.x + rng.nextFloat() * 8f - 4f
-            val cz = rc.z + rng.nextFloat() * 8f - 4f
+            val cx = rc.x + rng.nextFloat() * 24f - 12f
+            val cz = rc.z + rng.nextFloat() * 24f - 12f
             if (!PlaygroundWorld.hitsWall(cx, cz, 1.0f)) {
                 crates.add(Crate(allocId(), cx, cz, if (isChest) 28f else 16f, isChest))
             }
@@ -588,6 +609,7 @@ class GameEngine(
         }
 
         if (screen != GameScreen.PLAYING) return
+        runElapsedTime += dt
 
         shakeMag = (shakeMag - dt * 2.6f).coerceAtLeast(0f)
         if (hitstopTimer > 0f) {
@@ -608,13 +630,20 @@ class GameEngine(
         updateShrine(dt)
         updateEffects(dt)
 
-        // Spawning
+        // Progressive high-intensity monster spawning
         spawnTimer -= dt
         if (spawnTimer <= 0f) {
-            val baseRate = (1.45f - wave * 0.055f).coerceAtLeast(0.42f) / difficulty.spawnMult
-            spawnTimer = baseRate * (0.8f + rng.nextFloat() * 0.4f)
-            if (enemies.size < 18 + wave * 2) {
-                spawnEnemy(GameCatalog.pickEnemyDef(wave, rng))
+            val waveProg = currentWaveProgress()
+            val intensity = (1f + (wave - 1) * 0.18f + waveProg * 0.45f) * difficulty.spawnMult
+            val baseRate = (0.85f / intensity).coerceAtLeast(0.20f)
+            spawnTimer = baseRate * (0.75f + rng.nextFloat() * 0.45f)
+
+            val maxEnemies = maxActiveEnemies()
+            val packCount = (1 + (wave / 3) + if (waveProg > 0.65f) 1 else 0).coerceAtMost(5)
+            repeat(packCount) {
+                if (enemies.size < maxEnemies) {
+                    spawnEnemy(GameCatalog.pickEnemyDef(wave, rng))
+                }
             }
         }
 
@@ -793,6 +822,7 @@ class GameEngine(
             difficulty = difficulty,
             wave = wave,
             waveTimeRemaining = waveTime.coerceAtLeast(0f),
+            threatMult = currentThreatMultiplier(),
             biomeName = PlaygroundWorld.currentBiomeName(playerX, playerZ),
             hp = playerHp.coerceAtLeast(0f),
             maxHp = stats.maxHp,

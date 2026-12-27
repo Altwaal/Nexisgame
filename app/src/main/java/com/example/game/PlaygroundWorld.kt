@@ -27,64 +27,71 @@ data class Teleporter(
 )
 
 /**
- * Exact 100x100 multi-room, multi-biome layout for Nexi's Playground.
+ * Spacious 180x180 multi-room, multi-biome layout for Nexi's Playground.
  */
 object PlaygroundWorld {
-    const val ARENA_HALF = 50f
+    const val ARENA_HALF = 90f
     const val UNIT = 26f // Render scale: 1 world unit -> 26 canvas px
 
     val roomWalls = listOf(
-        RoomWall(-14f, -16f, 18f, 1.6f),
-        RoomWall(14f, -16f, 18f, 1.6f),
-        RoomWall(-14f, 16f, 18f, 1.6f),
-        RoomWall(14f, 16f, 18f, 1.6f),
-        RoomWall(-16f, -11f, 1.6f, 11f),
-        RoomWall(-16f, 11f, 1.6f, 11f),
-        RoomWall(16f, -11f, 1.6f, 11f),
-        RoomWall(16f, 11f, 1.6f, 11f),
-        RoomWall(-18f, -33f, 1.6f, 16f),
-        RoomWall(18f, -33f, 1.6f, 16f),
-        RoomWall(-18f, 33f, 1.6f, 16f),
-        RoomWall(18f, 33f, 1.6f, 16f),
-        RoomWall(-34f, -18f, 16f, 1.6f),
-        RoomWall(-34f, 18f, 16f, 1.6f),
-        RoomWall(34f, -18f, 16f, 1.6f),
-        RoomWall(34f, 18f, 16f, 1.6f),
+        // Inner Courtyard walls (±24) with wide N/S/E/W gateways
+        RoomWall(-20f, -24f, 24f, 1.8f),
+        RoomWall(20f, -24f, 24f, 1.8f),
+        RoomWall(-20f, 24f, 24f, 1.8f),
+        RoomWall(20f, 24f, 24f, 1.8f),
+        RoomWall(-24f, -16f, 1.8f, 14f),
+        RoomWall(-24f, 16f, 1.8f, 14f),
+        RoomWall(24f, -16f, 1.8f, 14f),
+        RoomWall(24f, 16f, 1.8f, 14f),
+        // Outer Biome divider walls (±30)
+        RoomWall(-30f, -58f, 1.8f, 32f),
+        RoomWall(30f, -58f, 1.8f, 32f),
+        RoomWall(-30f, 58f, 1.8f, 32f),
+        RoomWall(30f, 58f, 1.8f, 32f),
+        RoomWall(-58f, -30f, 32f, 1.8f),
+        RoomWall(-58f, 30f, 32f, 1.8f),
+        RoomWall(58f, -30f, 32f, 1.8f),
+        RoomWall(58f, 30f, 32f, 1.8f),
     )
 
     val biomePads = listOf(
-        BiomePad("Lava Foundry", -34f, -34f, 28f, 28f, 0xFF4B1D1D, 0xFFFF6B35),
-        BiomePad("Frost Garden", 34f, -34f, 28f, 28f, 0xFF163349, 0xFF38BDF8),
-        BiomePad("Neon Arcade", -34f, 34f, 28f, 28f, 0xFF2E1A47, 0xFFC084FC),
-        BiomePad("Mossy Ruins", 34f, 34f, 28f, 28f, 0xFF16382B, 0xFF2ED573),
-        BiomePad("Crystal Cavern", -34f, 0f, 28f, 32f, 0xFF241C42, 0xFFEB59D9),
-        BiomePad("Desert Oasis", 34f, 0f, 28f, 32f, 0xFF5C4526, 0xFFFAC740),
-        BiomePad("North Citadel", 0f, -34f, 32f, 28f, 0xFF2E364D, 0xFFFAD152),
-        BiomePad("Campfire Vault", 0f, 34f, 32f, 28f, 0xFF332921, 0xFFF59438),
+        BiomePad("Lava Foundry", -58f, -58f, 52f, 52f, 0xFF4B1D1D, 0xFFFF6B35),
+        BiomePad("Frost Garden", 58f, -58f, 52f, 52f, 0xFF163349, 0xFF38BDF8),
+        BiomePad("Neon Arcade", -58f, 58f, 52f, 52f, 0xFF2E1A47, 0xFFC084FC),
+        BiomePad("Mossy Ruins", 58f, 58f, 52f, 52f, 0xFF16382B, 0xFF2ED573),
+        BiomePad("Crystal Cavern", -58f, 0f, 52f, 56f, 0xFF241C42, 0xFFEB59D9),
+        BiomePad("Desert Oasis", 58f, 0f, 52f, 56f, 0xFF5C4526, 0xFFFAC740),
+        BiomePad("North Citadel", 0f, -58f, 56f, 52f, 0xFF2E364D, 0xFFFAD152),
+        BiomePad("Campfire Vault", 0f, 58f, 56f, 52f, 0xFF332921, 0xFFF59438),
     )
 
     val roomCenters = listOf(
-        RoomCenter(-34f, -34f), RoomCenter(34f, -34f),
-        RoomCenter(-34f, 34f), RoomCenter(34f, 34f),
-        RoomCenter(-34f, 0f), RoomCenter(34f, 0f),
-        RoomCenter(0f, -34f), RoomCenter(0f, 34f),
+        RoomCenter(-58f, -58f), RoomCenter(58f, -58f),
+        RoomCenter(-58f, 58f), RoomCenter(58f, 58f),
+        RoomCenter(-58f, 0f), RoomCenter(58f, 0f),
+        RoomCenter(0f, -58f), RoomCenter(0f, 58f),
     )
 
     val jumpPads = listOf(
-        JumpPad(0f, -16f), JumpPad(0f, 16f),
-        JumpPad(-16f, 0f), JumpPad(16f, 0f),
-        JumpPad(-18f, -34f), JumpPad(18f, -34f),
-        JumpPad(-18f, 34f), JumpPad(18f, 34f),
+        JumpPad(0f, -24f), JumpPad(0f, 24f),
+        JumpPad(-24f, 0f), JumpPad(24f, 0f),
+        JumpPad(-30f, -58f), JumpPad(30f, -58f),
+        JumpPad(-30f, 58f), JumpPad(30f, 58f),
+        JumpPad(-58f, -30f), JumpPad(58f, -30f),
+        JumpPad(-58f, 30f), JumpPad(58f, 30f),
     )
 
     val campfires = listOf(
-        Campfire(0f, 34f, 3.5f),
-        Campfire(34f, 0f, 3.5f),
+        Campfire(0f, 58f, 4.2f),
+        Campfire(58f, 0f, 4.2f),
+        Campfire(58f, 58f, 3.8f),
     )
 
     val teleporters = listOf(
-        Teleporter(-42f, 0f, 42f, 0f, 0xFFF259E6),
-        Teleporter(42f, 0f, -42f, 0f, 0xFF40EBE0),
+        Teleporter(-76f, 0f, 76f, 0f, 0xFFF259E6),
+        Teleporter(76f, 0f, -76f, 0f, 0xFF40EBE0),
+        Teleporter(0f, -76f, 0f, 76f, 0xFFFACC15),
+        Teleporter(0f, 76f, 0f, -76f, 0xFF34D399),
     )
 
     fun currentBiomeName(x: Float, z: Float): String {
@@ -92,8 +99,8 @@ object PlaygroundWorld {
             if (abs(x - b.x) < b.w / 2f && abs(z - b.z) < b.d / 2f) return b.name
         }
         return when {
-            z < -10f -> "North Hall"
-            z > 10f -> "Campfire Vault"
+            z < -18f -> "North Hall"
+            z > 18f -> "South Plaza"
             else -> "Center Courtyard"
         }
     }

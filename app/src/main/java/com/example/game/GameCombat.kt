@@ -8,21 +8,46 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 
-fun GameEngine.spawnEnemy(def: MonsterDef) {
-    var x = 0f
-    var z = 0f
+private fun GameEngine.pickRingSpawnPos(minDist: Float, maxDist: Float, radius: Float): Pair<Float, Float> {
+    var x = playerX
+    var z = playerZ
     var tries = 0
     do {
         val a = rng.nextFloat() * 2f * PI.toFloat()
-        val d = 14f + rng.nextFloat() * 26f
-        x = (playerX + cos(a) * d).coerceIn(-PlaygroundWorld.ARENA_HALF + 2f, PlaygroundWorld.ARENA_HALF - 2f)
-        z = (playerZ + sin(a) * d).coerceIn(-PlaygroundWorld.ARENA_HALF + 2f, PlaygroundWorld.ARENA_HALF - 2f)
+        val d = minDist + rng.nextFloat() * (maxDist - minDist)
+        x = (playerX + cos(a) * d).coerceIn(-PlaygroundWorld.ARENA_HALF + 2.5f, PlaygroundWorld.ARENA_HALF - 2.5f)
+        z = (playerZ + sin(a) * d).coerceIn(-PlaygroundWorld.ARENA_HALF + 2.5f, PlaygroundWorld.ARENA_HALF - 2.5f)
         tries++
-    } while (PlaygroundWorld.hitsWall(x, z, 1.2f) && tries < 24)
+    } while (PlaygroundWorld.hitsWall(x, z, radius) && tries < 24)
+    return x to z
+}
 
-    val hpMul = difficulty.hpMult * (1f + (wave - 1) * 0.12f)
+fun GameEngine.spawnEnemy(def: MonsterDef, forceElite: Boolean = false) {
+    val (x, z) = pickRingSpawnPos(15f, 38f, 1.2f)
+
+    val waveIdx = (wave - 1).coerceAtLeast(0)
+    val timeScale = 1f + (runElapsedTime / 120f) * 0.28f
+    val intraWave = 1f + currentWaveProgress() * 0.18f
+
+    var hpMul = difficulty.hpMult * (1f + waveIdx * 0.24f) * (1.06f.pow(waveIdx)) * timeScale * intraWave
+    var dmgMul = difficulty.hpMult * (1f + waveIdx * 0.14f + (runElapsedTime / 150f) * 0.20f)
+    var spdMul = difficulty.spdMult * (1f + waveIdx * 0.055f + currentWaveProgress() * 0.06f).coerceAtMost(1.85f)
+
+    val eliteChance = when {
+        wave >= 3 -> ((wave - 2) * 0.07f).coerceAtMost(0.45f)
+        difficulty == Difficulty.CHAOS && wave >= 2 -> 0.12f
+        else -> 0f
+    }
+    val isElite = forceElite || rng.nextFloat() < eliteChance
+    if (isElite) {
+        hpMul *= 1.9f
+        dmgMul *= 1.35f
+        spdMul *= 1.18f
+    }
+
     enemies.add(
         Enemy(
             id = allocId(),
@@ -31,32 +56,36 @@ fun GameEngine.spawnEnemy(def: MonsterDef) {
             z = z,
             hp = def.hp * hpMul,
             maxHp = def.hp * hpMul,
-            damage = def.damage * difficulty.hpMult,
-            speed = def.speed * difficulty.spdMult,
-            attackCd = 0.8f + rng.nextFloat() * 1.4f,
+            damage = def.damage * dmgMul,
+            speed = def.speed * spdMul,
+            isElite = isElite,
+            attackCd = (0.7f + rng.nextFloat() * 1.2f) * (1f - waveIdx * 0.04f).coerceAtLeast(0.5f),
         )
     )
 }
 
 fun GameEngine.spawnBoss() {
     val tier = (wave / 5).coerceAtLeast(1)
-    val hp = (260f + (tier - 1) * 130f) * difficulty.hpMult
+    val (bx, bz) = pickRingSpawnPos(20f, 30f, 1.8f)
+    val hp = (320f + (tier - 1) * 240f) * (1.15f.pow((tier - 1).coerceAtLeast(0))) * difficulty.hpMult
+    val dmg = (26f + (tier - 1) * 9f) * difficulty.hpMult
+    val spd = (2.6f + (tier - 1) * 0.35f).coerceAtMost(4.5f) * difficulty.spdMult
     val bossDef = MonsterDef(
         id = "boss", name = "KING BLOB LV.$tier", minWave = 5, radius = 1.65f,
-        bodyHex = 0xFF8B5CF6, hp = hp, speed = 2.4f, damage = 26f, xp = 120 + tier * 30, gold = 40 + tier * 10, shape = "boss"
+        bodyHex = 0xFF8B5CF6, hp = hp, speed = spd, damage = dmg, xp = 120 + tier * 40, gold = 40 + tier * 15, shape = "boss"
     )
     enemies.add(
         Enemy(
             id = allocId(),
             def = bossDef,
-            x = 0f,
-            z = -30f,
+            x = bx,
+            z = bz,
             hp = hp,
             maxHp = hp,
-            damage = 26f * difficulty.hpMult,
-            speed = 2.4f * difficulty.spdMult,
+            damage = dmg,
+            speed = spd,
             isBoss = true,
-            attackCd = 2.2f,
+            attackCd = (2.4f - (tier - 1) * 0.15f).coerceAtLeast(1.5f),
         )
     )
     soundEngine.play(SoundEngine.Sfx.MEGABONK, 0.8f)
@@ -224,10 +253,11 @@ private fun GameEngine.killEnemy(e: Enemy) {
     e.dead = true
     kills++
     soundEngine.play(SoundEngine.Sfx.BONK, 0.52f)
-    spawnParticles(e.x, e.def.radius, e.z, e.def.bodyHex, if (e.isBoss) 26 else 8)
-    gems.add(Gem(e.x, e.z, GemKind.XP, e.def.xp, bobPhase = rng.nextFloat() * 6.28f))
-    if (rng.nextFloat() < 0.52f + stats.luck) {
-        gems.add(Gem(e.x + rng.nextFloat() - 0.5f, e.z + rng.nextFloat() - 0.5f, GemKind.GOLD, e.def.gold, bobPhase = rng.nextFloat() * 6.28f))
+    spawnParticles(e.x, e.def.radius, e.z, if (e.isElite) 0xFFFF4D6DL else e.def.bodyHex, if (e.isBoss) 26 else if (e.isElite) 14 else 8)
+    val rewardScale = if (e.isElite) 2 else 1
+    gems.add(Gem(e.x, e.z, GemKind.XP, e.def.xp * rewardScale, bobPhase = rng.nextFloat() * 6.28f))
+    if (e.isElite || rng.nextFloat() < 0.52f + stats.luck) {
+        gems.add(Gem(e.x + rng.nextFloat() - 0.5f, e.z + rng.nextFloat() - 0.5f, GemKind.GOLD, e.def.gold * rewardScale, bobPhase = rng.nextFloat() * 6.28f))
     }
     if (e.isBoss) {
         tryUnlockTrophy("wave5")
@@ -289,6 +319,11 @@ private fun GameEngine.damagePlayer(dmg: Float) {
 fun GameEngine.updateEnemies(dt: Float) {
     val it = enemies.iterator()
     val spawnedAdds = mutableListOf<MonsterDef>()
+    val waveIdx = (wave - 1).coerceAtLeast(0)
+    val rangedCdScale = (1f - waveIdx * 0.045f).coerceAtLeast(0.48f)
+    val projSpd = 9.5f * (1f + waveIdx * 0.055f).coerceAtMost(1.75f)
+    val bossTier = (wave / 5).coerceAtLeast(1)
+
     while (it.hasNext()) {
         val e = it.next()
         if (e.dead) {
@@ -296,7 +331,16 @@ fun GameEngine.updateEnemies(dt: Float) {
             continue
         }
         if (e.flash > 0f) e.flash -= dt
-        val d = hypot(playerX - e.x, playerZ - e.z).coerceAtLeast(0.001f)
+        var d = hypot(playerX - e.x, playerZ - e.z).coerceAtLeast(0.001f)
+        // In the expanded 180x180 arena, bring stray non-boss monsters back near the action
+        if (!e.isBoss && d > 58f) {
+            val (rx, rz) = pickRingSpawnPos(20f, 34f, e.def.radius + 0.4f)
+            e.x = rx
+            e.z = rz
+            e.vx = 0f
+            e.vz = 0f
+            d = hypot(playerX - e.x, playerZ - e.z).coerceAtLeast(0.001f)
+        }
         val ang = atan2(playerX - e.x, playerZ - e.z)
         e.facing = ang
 
@@ -308,16 +352,31 @@ fun GameEngine.updateEnemies(dt: Float) {
                 }
                 e.attackCd -= dt
                 if (e.attackCd <= 0f) {
-                    e.attackCd = 2.9f
-                    if (d < 7.8f) {
-                        rings.add(ShockRing(e.x, e.z, 6.5f, 0xFFEF4444L, 0.42f, 0.42f))
+                    e.attackCd = (2.8f - (bossTier - 1) * 0.25f).coerceAtLeast(1.7f)
+                    if (d < 8.4f) {
+                        rings.add(ShockRing(e.x, e.z, 6.8f, 0xFFEF4444L, 0.42f, 0.42f))
                         spawnParticles(e.x, 1.2f, e.z, 0xFFEF4444L, 14)
                         shakeMag = max(shakeMag, 0.35f)
                         soundEngine.play(SoundEngine.Sfx.MEGABONK, 0.65f)
-                        if (d < 6.2f) damagePlayer(e.damage * 0.72f)
+                        if (d < 6.4f) damagePlayer(e.damage * 0.72f)
                     }
-                    if (rng.nextFloat() < 0.5f && enemies.size < 28) {
-                        spawnedAdds.add(GameCatalog.pickEnemyDef(wave, rng))
+                    if (bossTier >= 2) {
+                        val boltsCount = (6 + bossTier * 2).coerceAtMost(14)
+                        for (b in 0 until boltsCount) {
+                            val ba = (b.toFloat() / boltsCount) * (2f * PI.toFloat()) + ang
+                            projectiles.add(
+                                Projectile(e.x, e.z, sin(ba) * projSpd, cos(ba) * projSpd, e.damage * 0.62f, 0f, true, 0xFFEF4444L, 28f, life = 2.8f)
+                            )
+                        }
+                    }
+                    val addCap = maxActiveEnemies()
+                    if (enemies.size < addCap) {
+                        val addCount = (1 + bossTier / 2).coerceAtMost(3)
+                        repeat(addCount) {
+                            if (rng.nextFloat() < 0.75f) {
+                                spawnedAdds.add(GameCatalog.pickEnemyDef(wave, rng))
+                            }
+                        }
                     }
                 }
             }
@@ -330,10 +389,10 @@ fun GameEngine.updateEnemies(dt: Float) {
                 e.vx += sin(ang) * e.speed * moveDir * dt * 2.4f
                 e.vz += cos(ang) * e.speed * moveDir * dt * 2.4f
                 e.attackCd -= dt
-                if (e.attackCd <= 0f && d < 14f) {
-                    e.attackCd = 1.6f + rng.nextFloat() * 0.8f
+                if (e.attackCd <= 0f && d < 16f) {
+                    e.attackCd = (1.6f + rng.nextFloat() * 0.8f) * rangedCdScale
                     projectiles.add(
-                        Projectile(e.x, e.z, sin(ang) * 9.5f, cos(ang) * 9.5f, e.damage * 0.8f, 0f, true, 0xFFE879F9L, 26f, life = 2.6f)
+                        Projectile(e.x, e.z, sin(ang) * projSpd, cos(ang) * projSpd, e.damage * 0.8f, 0f, true, 0xFFE879F9L, 28f, life = 2.6f)
                     )
                     soundEngine.play(SoundEngine.Sfx.SHOOT, 0.25f)
                 }

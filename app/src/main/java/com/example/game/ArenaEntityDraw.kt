@@ -303,10 +303,22 @@ internal fun DrawScope.drawHero(
         }
     }
 
-    // Active dash afterimage ring
+    // Active dash afterimage ghosts & shock ring
     if (engine.dashTimer > 0f) {
+        val backX = -engine.dashDirX * u * 0.85f
+        val backY = -engine.dashDirZ * u * 0.60f
         drawCircle(
-            color = ShieldCyan.copy(alpha = 0.6f),
+            color = ShieldCyan.copy(alpha = 0.22f),
+            radius = u * 0.64f,
+            center = Offset(cx + backX * 1.8f, drawY - u * 0.16f + backY * 1.8f),
+        )
+        drawCircle(
+            color = ShieldCyan.copy(alpha = 0.36f),
+            radius = u * 0.72f,
+            center = Offset(cx + backX * 0.9f, drawY - u * 0.16f + backY * 0.9f),
+        )
+        drawCircle(
+            color = ShieldCyan.copy(alpha = 0.72f),
             radius = u * 0.96f,
             center = Offset(cx, drawY - u * 0.16f),
             style = Stroke(width = 4.2f),
@@ -361,6 +373,15 @@ internal fun DrawScope.drawWeaponIconWorld(
     val deg = (w.aimAngle * 180f / PI.toFloat()) - 90f
     val accent = Color(w.type.accentHex)
     val swingBoost = if (w.swingProgress > 0f) sin(w.swingProgress * PI.toFloat()) * 46f else 0f
+
+    // Subtle rarity aura behind T2/T3/T4 weapons
+    if (w.rarity != Rarity.COMMON) {
+        val glowAlpha = 0.18f + w.rarity.tier * 0.06f
+        drawCircle(w.rarity.color.copy(alpha = glowAlpha), radius = u * 0.62f, center = Offset(wx, wy))
+    }
+    if (w.swingProgress > 0.35f) {
+        drawCircle(accent.copy(alpha = w.swingProgress * 0.25f), radius = u * 0.75f, center = Offset(wx, wy), style = Stroke(3f))
+    }
 
     when (w.type) {
         WeaponType.BAT -> {
@@ -477,12 +498,24 @@ internal fun DrawScope.drawEnemyEntity(
     u: Float,
     worldTime: Float,
 ) {
-    val r = e.def.radius * u
+    val scaleMul = if (e.isElite) 1.18f else 1f
+    val r = e.def.radius * u * scaleMul
     val bob = sin(e.walkPhase) * u * 0.08f
     val y = sy - r * 0.58f + bob
     val base = if (e.flash > 0f) Color.White else Color(e.def.bodyHex)
     val dark = if (e.flash > 0f) Color(0xFFE2E8F0) else base.shade(0.62f)
     val light = if (e.flash > 0f) Color.White else base.tint(0.35f)
+
+    // Elite danger aura ring on ground
+    if (e.isElite && !e.isBoss) {
+        val pulse = 1.0f + sin(worldTime * 7f + e.id) * 0.08f
+        drawOval(
+            color = Color(0xFFFF4D6D).copy(alpha = 0.78f),
+            topLeft = Offset(sx - r * 1.16f * pulse, sy - r * 0.30f * pulse),
+            size = Size(r * 2.32f * pulse, r * 0.62f * pulse),
+            style = Stroke(width = 3.2f),
+        )
+    }
 
     // Foreshortened 2.5D ground contact shadow
     drawOval(
@@ -676,12 +709,13 @@ internal fun DrawScope.drawEnemyEntity(
     drawLine(Ink, Offset(sx - r * 0.48f, eyeY - r * 0.24f), Offset(sx - r * 0.14f, eyeY - r * 0.10f), (r * 0.10f).coerceAtLeast(2f), StrokeCap.Round)
     drawLine(Ink, Offset(sx + r * 0.48f, eyeY - r * 0.24f), Offset(sx + r * 0.14f, eyeY - r * 0.10f), (r * 0.10f).coerceAtLeast(2f), StrokeCap.Round)
 
-    if (!e.isBoss && e.hp < e.maxHp && e.maxHp >= 35f) {
-        val bw = r * 1.8f
-        val bh = 4.5f
+    if (!e.isBoss && ((e.hp < e.maxHp && e.maxHp >= 35f) || e.isElite)) {
+        val bw = r * 1.9f
+        val bh = if (e.isElite) 6.5f else 5.2f
         val bx = sx - bw / 2f
-        val by = y - r - 10f
-        drawRect(Color.Black.copy(alpha = 0.65f), Offset(bx, by), Size(bw, bh))
-        drawRect(Color(0xFFFF4D6D), Offset(bx, by), Size(bw * (e.hp / e.maxHp).coerceIn(0f, 1f), bh))
+        val by = y - r - 12f
+        val ratio = (e.hp / e.maxHp).coerceIn(0f, 1f)
+        drawRoundRect(Color(0xFF0A0D1C).copy(alpha = 0.85f), Offset(bx - 1.5f, by - 1.5f), Size(bw + 3f, bh + 3f), CornerRadius(4f))
+        drawRoundRect(if (e.isElite) Color(0xFFFFB830) else Color(0xFFFF4D6D), Offset(bx, by), Size(bw * ratio, bh), CornerRadius(3f))
     }
 }

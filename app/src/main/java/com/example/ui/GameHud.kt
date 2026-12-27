@@ -30,11 +30,13 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DirectionsRun
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -55,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.GameCatalog
 import com.example.game.HudSnapshot
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.ChiliRed
@@ -77,6 +81,21 @@ fun GameHud(
     onSlam: () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
+        // Low-HP crimson danger vignette
+        val hpRatio = (hud.hp / hud.maxHp.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        if (hpRatio < 0.32f) {
+            val dangerAlpha = ((0.32f - hpRatio) / 0.32f * 0.42f).coerceIn(0f, 0.42f)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(Color.Transparent, Color.Transparent, ChiliRed.copy(alpha = dangerAlpha)),
+                        ),
+                    ),
+            )
+        }
+
         // Floating virtual thumbstick indicator
         if (joyOrigin != null && joyKnob != null) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -142,7 +161,14 @@ fun GameHud(
                     }
                 }
 
-                // Center: Wave + Timer + Biome tag
+                // Center: Wave + 1:00 Countdown + Progress Strip + Biome & Threat tags
+                val secsLeft = hud.waveTimeRemaining.toInt().coerceAtLeast(0)
+                val mins = secsLeft / 60
+                val secs = secsLeft % 60
+                val clockText = "$mins:${secs.toString().padStart(2, '0')}"
+                val waveDur = GameCatalog.waveDuration(hud.wave).coerceAtLeast(1f)
+                val waveProg = (1f - hud.waveTimeRemaining / waveDur).coerceIn(0f, 1f)
+
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(horizontal = 8.dp),
@@ -150,36 +176,91 @@ fun GameHud(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
-                            .background(SurfacePlum.copy(alpha = 0.9f))
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color(0xFF282047), SurfacePlum.copy(alpha = 0.94f)),
+                                ),
+                            )
                             .border(2.dp, AmberGold, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                            .padding(horizontal = 14.dp, vertical = 5.dp),
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = "WAVE ${hud.wave}",
                                 color = AmberGold,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 1.sp,
+                                ),
                             )
                             Text(
-                                text = "${hud.waveTimeRemaining.toInt()}s",
-                                color = CreamParchment,
-                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+                                text = clockText,
+                                color = if (secsLeft <= 10) ChiliRed else CreamParchment,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                ),
                             )
+                            Spacer(Modifier.height(2.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width(64.dp)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(InkDark),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(waveProg)
+                                        .height(4.dp)
+                                        .background(AmberGold),
+                                )
+                            }
                         }
                     }
-                    Spacer(Modifier.height(3.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color(0xFF0C0F21).copy(alpha = 0.8f))
-                            .border(1.dp, NexiCyan.copy(alpha = 0.55f), CircleShape)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = hud.biomeName,
-                            color = NexiCyan,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0xFF0C0F21).copy(alpha = 0.86f))
+                                .border(1.dp, NexiCyan.copy(alpha = 0.6f), CircleShape)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(Icons.Rounded.Explore, null, tint = NexiCyan, modifier = Modifier.size(11.dp))
+                            Text(
+                                text = hud.biomeName,
+                                color = NexiCyan,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            )
+                        }
+                        val threatColor = when {
+                            hud.threatMult >= 2.5f -> ChiliRed
+                            hud.threatMult >= 1.6f -> AmberGold
+                            else -> NexiCyan
+                        }
+                        Row(
+                            modifier = Modifier
+                                .testTag("hud_threat_pill")
+                                .clip(CircleShape)
+                                .background(Color(0xFF0C0F21).copy(alpha = 0.88f))
+                                .border(1.dp, threatColor.copy(alpha = 0.75f), CircleShape)
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(Icons.Rounded.Whatshot, null, tint = threatColor, modifier = Modifier.size(11.dp))
+                            Text(
+                                text = "x${"%.1f".format(hud.threatMult)}",
+                                color = threatColor,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                            )
+                        }
                     }
                 }
 
@@ -351,12 +432,17 @@ private fun HudMeter(
     heightDp: Int,
     modifier: Modifier = Modifier.fillMaxWidth(),
 ) {
+    val lighter = Color(
+        red = (color.red + (1f - color.red) * 0.28f).coerceIn(0f, 1f),
+        green = (color.green + (1f - color.green) * 0.28f).coerceIn(0f, 1f),
+        blue = (color.blue + (1f - color.blue) * 0.28f).coerceIn(0f, 1f),
+    )
     Box(
         modifier = modifier
             .height(heightDp.dp)
             .clip(CircleShape)
-            .background(InkDark.copy(alpha = 0.85f))
-            .border(1.5.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+            .background(InkDark.copy(alpha = 0.88f))
+            .border(1.8.dp, Color.White.copy(alpha = 0.28f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -368,13 +454,27 @@ private fun HudMeter(
                 modifier = Modifier
                     .fillMaxWidth(ratio.coerceIn(0f, 1f))
                     .height(heightDp.dp)
-                    .background(color),
-            )
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(lighter, color),
+                        ),
+                    ),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height((heightDp * 0.35f).dp)
+                        .background(Color.White.copy(alpha = 0.20f)),
+                )
+            }
         }
         Text(
             text = label,
             color = CreamParchment,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+            ),
         )
     }
 }
@@ -417,7 +517,17 @@ private fun AbilityCircleButton(
             .size(sizeDp.dp)
             .testTag(tag)
             .clip(CircleShape)
-            .background(if (ready) accent.copy(alpha = 0.28f) else InkDark.copy(alpha = 0.78f))
+            .background(
+                if (ready) {
+                    Brush.radialGradient(
+                        colors = listOf(accent.copy(alpha = 0.42f), InkDark.copy(alpha = 0.82f)),
+                    )
+                } else {
+                    Brush.radialGradient(
+                        colors = listOf(InkDark.copy(alpha = 0.82f), InkDark.copy(alpha = 0.92f)),
+                    )
+                },
+            )
             .border(3.dp, if (ready) accent else Color.White.copy(alpha = 0.22f), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -446,7 +556,7 @@ private fun AbilityCircleButton(
             Text(
                 text = label,
                 color = if (ready) accent else CreamMuted,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1,
             )
         }

@@ -142,9 +142,11 @@ object GameCatalog {
 
     fun pickEnemyDef(wave: Int, rng: Random): MonsterDef {
         val pool = allMonsters.filter { it.minWave <= wave }
-        val weighted = ArrayList<MonsterDef>(pool.size * 3)
+        val weighted = ArrayList<MonsterDef>(pool.size * 4)
         for (e in pool) {
-            val w = (5 - (wave - e.minWave) / 3).coerceAtLeast(1)
+            val tierBoost = if (wave >= 3) (e.minWave * 2).coerceAtMost(8) else 1
+            val earlyFade = ((wave - e.minWave) / 2).coerceAtLeast(0)
+            val w = (4 + tierBoost - earlyFade).coerceAtLeast(1)
             repeat(w) { weighted.add(e) }
         }
         return weighted[rng.nextInt(weighted.size)]
@@ -180,5 +182,5 @@ object GameCatalog {
         return offers
     }
 
-    fun waveDuration(wave: Int): Float = (22f - ((wave - 1) / 3) * 1.2f).coerceAtLeast(14f)
+    fun waveDuration(wave: Int): Float = 60f
 }
