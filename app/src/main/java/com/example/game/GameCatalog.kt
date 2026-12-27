@@ -62,114 +62,126 @@ object GameCatalog {
     )
 
     val levelUpgrades = listOf(
-        UpgradeCard("dmg", "Bonk Power", "+14% Damage", Rarity.COMMON, "hammer") { s, sh ->
-            s.copy(dmgMult = s.dmgMult + 0.14f) to sh
+        UpgradeCard("dmg", "Bonk Power", "+8% Damage", Rarity.COMMON, "hammer") { s, sh ->
+            s.copy(dmgMult = s.dmgMult + 0.08f) to sh
         },
-        UpgradeCard("atk", "Turbo Arms", "+12% Attack Speed", Rarity.COMMON, "speed") { s, sh ->
-            s.copy(atkSpd = s.atkSpd + 0.12f) to sh
+        UpgradeCard("atk", "Turbo Arms", "+7% Attack Speed", Rarity.COMMON, "speed") { s, sh ->
+            s.copy(atkSpd = s.atkSpd + 0.07f) to sh
         },
-        UpgradeCard("hp", "Chunky HP", "+20 Max HP & Heal", Rarity.COMMON, "heart") { s, sh ->
-            s.copy(maxHp = s.maxHp + 20f) to sh
+        UpgradeCard("hp", "Chunky HP", "+14 Max HP & Heal", Rarity.COMMON, "heart") { s, sh ->
+            s.copy(maxHp = s.maxHp + 14f) to sh
         },
-        UpgradeCard("spd", "Zoomies", "+10% Move Speed", Rarity.COMMON, "boot") { s, sh ->
-            s.copy(speed = s.speed + 0.72f) to sh
+        UpgradeCard("spd", "Zoomies", "+7% Move Speed", Rarity.COMMON, "boot") { s, sh ->
+            s.copy(speed = s.speed + 0.50f) to sh
         },
-        UpgradeCard("crit", "Lucky Bonk", "+8% Crit Chance", Rarity.UNCOMMON, "star") { s, sh ->
-            s.copy(critChance = (s.critChance + 0.08f).coerceAtMost(0.75f)) to sh
+        UpgradeCard("crit", "Lucky Bonk", "+5% Crit Chance", Rarity.UNCOMMON, "star") { s, sh ->
+            s.copy(critChance = (s.critChance + 0.05f).coerceAtMost(0.55f)) to sh
         },
-        UpgradeCard("kb", "Mega Knock", "+22% Knockback", Rarity.COMMON, "wave") { s, sh ->
-            s.copy(knockbackMult = s.knockbackMult + 0.22f) to sh
+        UpgradeCard("kb", "Mega Knock", "+15% Knockback", Rarity.COMMON, "wave") { s, sh ->
+            s.copy(knockbackMult = s.knockbackMult + 0.15f) to sh
         },
-        UpgradeCard("aoe", "Big Hitbox", "+14% Size & Range", Rarity.UNCOMMON, "target") { s, sh ->
-            s.copy(aoe = s.aoe + 0.14f) to sh
+        UpgradeCard("aoe", "Big Hitbox", "+8% Size & Range", Rarity.UNCOMMON, "target") { s, sh ->
+            s.copy(aoe = s.aoe + 0.08f) to sh
         },
-        UpgradeCard("regen", "Cozy Regen", "+1.5 HP/sec", Rarity.UNCOMMON, "heal") { s, sh ->
-            s.copy(hpRegen = s.hpRegen + 1.5f) to sh
+        UpgradeCard("regen", "Cozy Regen", "+0.8 HP/sec", Rarity.UNCOMMON, "heal") { s, sh ->
+            s.copy(hpRegen = s.hpRegen + 0.8f) to sh
         },
-        UpgradeCard("life", "Vampire Bite", "+4% Life Steal", Rarity.RARE, "heart") { s, sh ->
-            s.copy(lifeSteal = (s.lifeSteal + 0.04f).coerceAtMost(0.32f)) to sh
+        UpgradeCard("life", "Vampire Bite", "+2% Life Steal", Rarity.RARE, "heart") { s, sh ->
+            s.copy(lifeSteal = (s.lifeSteal + 0.02f).coerceAtMost(0.14f)) to sh
         },
-        UpgradeCard("mag", "XP Magnet", "+40% Pickup Range", Rarity.COMMON, "magnet") { s, sh ->
-            s.copy(magnet = s.magnet + 1.5f) to sh
+        UpgradeCard("mag", "XP Magnet", "+25% Pickup Range", Rarity.COMMON, "magnet") { s, sh ->
+            s.copy(magnet = s.magnet + 1.0f) to sh
         },
         UpgradeCard("shield", "Bubble Shield", "+1 Max Shield Charge", Rarity.RARE, "shield") { s, sh ->
             s.copy(maxShield = s.maxShield + 1) to (sh + 1)
         },
-        UpgradeCard("luck", "Four-Leaf", "+15% Luck", Rarity.UNCOMMON, "star") { s, sh ->
-            s.copy(luck = s.luck + 0.15f) to sh
+        UpgradeCard("luck", "Four-Leaf", "+10% Luck", Rarity.UNCOMMON, "star") { s, sh ->
+            s.copy(luck = s.luck + 0.10f) to sh
         },
     )
 
     val shrineBoons = listOf(
-        UpgradeCard("s_might", "Shrine of Might", "+22% DMG & +15% KB", Rarity.EPIC, "hammer") { s, sh ->
-            s.copy(dmgMult = s.dmgMult + 0.22f, knockbackMult = s.knockbackMult + 0.15f) to sh
+        UpgradeCard("s_might", "Shrine of Might", "+12% DMG & +10% KB", Rarity.EPIC, "hammer") { s, sh ->
+            s.copy(dmgMult = s.dmgMult + 0.12f, knockbackMult = s.knockbackMult + 0.10f) to sh
         },
-        UpgradeCard("s_haste", "Shrine of Haste", "+18% Atk Spd • -15% CD", Rarity.EPIC, "bolt") { s, sh ->
-            s.copy(atkSpd = s.atkSpd + 0.18f, slamCdMult = s.slamCdMult * 0.85f, dashCdMult = s.dashCdMult * 0.85f) to sh
+        UpgradeCard("s_haste", "Shrine of Haste", "+10% Atk Spd • -10% CD", Rarity.EPIC, "bolt") { s, sh ->
+            s.copy(atkSpd = s.atkSpd + 0.10f, slamCdMult = s.slamCdMult * 0.90f, dashCdMult = s.dashCdMult * 0.90f) to sh
         },
-        UpgradeCard("s_aegis", "Shrine of Aegis", "+1 Max Shield & Full Heal", Rarity.EPIC, "shield") { s, sh ->
-            s.copy(maxShield = s.maxShield + 1) to (s.maxShield + 1)
+        UpgradeCard("s_aegis", "Shrine of Aegis", "+1 Max Shield Charge", Rarity.EPIC, "shield") { s, sh ->
+            s.copy(maxShield = s.maxShield + 1) to (sh + 1)
         },
-        UpgradeCard("s_greed", "Shrine of Greed", "+35% Gold & XP Gain", Rarity.EPIC, "star") { s, sh ->
-            s.copy(goldMult = s.goldMult + 0.35f, xpMult = s.xpMult + 0.35f) to sh
+        UpgradeCard("s_greed", "Shrine of Greed", "+20% Gold & XP Gain", Rarity.EPIC, "star") { s, sh ->
+            s.copy(goldMult = s.goldMult + 0.20f, xpMult = s.xpMult + 0.20f) to sh
         },
-        UpgradeCard("s_crit", "Shrine of Crit", "+12% Crit • +30% Crit DMG", Rarity.EPIC, "target") { s, sh ->
-            s.copy(critChance = (s.critChance + 0.12f).coerceAtMost(0.8f), critDmg = s.critDmg + 0.3f) to sh
+        UpgradeCard("s_crit", "Shrine of Crit", "+8% Crit • +18% Crit DMG", Rarity.EPIC, "target") { s, sh ->
+            s.copy(critChance = (s.critChance + 0.08f).coerceAtMost(0.60f), critDmg = s.critDmg + 0.18f) to sh
         },
     )
 
     val shopItems = listOf(
-        ShopItemDef("protein", "Bonk Shake", "+12% DMG • +10 Max HP", Rarity.COMMON, 16, "heart") { s, sh ->
-            s.copy(dmgMult = s.dmgMult + 0.12f, maxHp = s.maxHp + 10f) to sh
+        ShopItemDef("protein", "Bonk Shake", "+7% DMG • +8 Max HP", Rarity.COMMON, 20, "heart") { s, sh ->
+            s.copy(dmgMult = s.dmgMult + 0.07f, maxHp = s.maxHp + 8f) to sh
         },
-        ShopItemDef("boots", "Spring Boots", "+12% Speed • -12% CD", Rarity.UNCOMMON, 15, "boot") { s, sh ->
-            s.copy(speed = s.speed + 0.78f, slamCdMult = s.slamCdMult * 0.88f, dashCdMult = s.dashCdMult * 0.88f) to sh
+        ShopItemDef("boots", "Spring Boots", "+8% Speed • -8% CD", Rarity.UNCOMMON, 19, "boot") { s, sh ->
+            s.copy(speed = s.speed + 0.52f, slamCdMult = s.slamCdMult * 0.92f, dashCdMult = s.dashCdMult * 0.92f) to sh
         },
-        ShopItemDef("armor", "Spud Helmet", "+10% Armor • +15 Max HP", Rarity.COMMON, 18, "shield") { s, sh ->
-            s.copy(armor = (s.armor + 0.1f).coerceAtMost(0.65f), maxHp = s.maxHp + 15f) to sh
+        ShopItemDef("armor", "Spud Helmet", "+6% Armor • +10 Max HP", Rarity.COMMON, 22, "shield") { s, sh ->
+            s.copy(armor = (s.armor + 0.06f).coerceAtMost(0.48f), maxHp = s.maxHp + 10f) to sh
         },
-        ShopItemDef("cheese", "Moldy Cheese", "+6% Lifesteal • +12% Luck", Rarity.UNCOMMON, 20, "heal") { s, sh ->
-            s.copy(lifeSteal = (s.lifeSteal + 0.06f).coerceAtMost(0.32f), luck = s.luck + 0.12f) to sh
+        ShopItemDef("cheese", "Moldy Cheese", "+3% Lifesteal • +8% Luck", Rarity.UNCOMMON, 24, "heal") { s, sh ->
+            s.copy(lifeSteal = (s.lifeSteal + 0.03f).coerceAtMost(0.14f), luck = s.luck + 0.08f) to sh
         },
-        ShopItemDef("gloves", "Boxing Gloves", "+30% KB • +8% Crit", Rarity.UNCOMMON, 17, "hammer") { s, sh ->
-            s.copy(knockbackMult = s.knockbackMult + 0.3f, critChance = (s.critChance + 0.08f).coerceAtMost(0.75f)) to sh
+        ShopItemDef("gloves", "Boxing Gloves", "+18% KB • +5% Crit", Rarity.UNCOMMON, 21, "hammer") { s, sh ->
+            s.copy(knockbackMult = s.knockbackMult + 0.18f, critChance = (s.critChance + 0.05f).coerceAtMost(0.55f)) to sh
         },
-        ShopItemDef("coil", "Turbo Coil", "+16% Atk Spd • +12% Size", Rarity.RARE, 22, "speed") { s, sh ->
-            s.copy(atkSpd = s.atkSpd + 0.16f, aoe = s.aoe + 0.12f) to sh
+        ShopItemDef("coil", "Turbo Coil", "+9% Atk Spd • +7% Size", Rarity.RARE, 26, "speed") { s, sh ->
+            s.copy(atkSpd = s.atkSpd + 0.09f, aoe = s.aoe + 0.07f) to sh
         },
-        ShopItemDef("shield_orb", "Aegis Orb", "+1 Max Shield Charge", Rarity.RARE, 25, "shield") { s, sh ->
+        ShopItemDef("shield_orb", "Aegis Orb", "+1 Max Shield Charge", Rarity.RARE, 32, "shield") { s, sh ->
             s.copy(maxShield = s.maxShield + 1) to (s.maxShield + 1)
         },
-        ShopItemDef("crown", "Greed Crown", "+25% Gold & XP Gain", Rarity.EPIC, 19, "star") { s, sh ->
-            s.copy(goldMult = s.goldMult + 0.25f, xpMult = s.xpMult + 0.25f) to sh
+        ShopItemDef("crown", "Greed Crown", "+15% Gold & XP Gain", Rarity.EPIC, 25, "star") { s, sh ->
+            s.copy(goldMult = s.goldMult + 0.15f, xpMult = s.xpMult + 0.15f) to sh
         },
-        ShopItemDef("vial", "Berserk Vial", "+18% DMG • +10% Atk Spd", Rarity.RARE, 24, "fire") { s, sh ->
-            s.copy(dmgMult = s.dmgMult + 0.18f, atkSpd = s.atkSpd + 0.10f) to sh
+        ShopItemDef("vial", "Berserk Vial", "+11% DMG • +6% Atk Spd", Rarity.RARE, 29, "fire") { s, sh ->
+            s.copy(dmgMult = s.dmgMult + 0.11f, atkSpd = s.atkSpd + 0.06f) to sh
         },
-        ShopItemDef("lens", "Eagle Lens", "+10% Crit • +25% Crit DMG", Rarity.RARE, 21, "target") { s, sh ->
-            s.copy(critChance = (s.critChance + 0.10f).coerceAtMost(0.82f), critDmg = s.critDmg + 0.25f) to sh
+        ShopItemDef("lens", "Eagle Lens", "+6% Crit • +15% Crit DMG", Rarity.RARE, 26, "target") { s, sh ->
+            s.copy(critChance = (s.critChance + 0.06f).coerceAtMost(0.60f), critDmg = s.critDmg + 0.15f) to sh
         },
-        ShopItemDef("charm", "Lucky Charm", "+22% Luck • +15% Gold", Rarity.UNCOMMON, 16, "star") { s, sh ->
-            s.copy(luck = s.luck + 0.22f, goldMult = s.goldMult + 0.15f) to sh
+        ShopItemDef("charm", "Lucky Charm", "+14% Luck • +10% Gold", Rarity.UNCOMMON, 21, "star") { s, sh ->
+            s.copy(luck = s.luck + 0.14f, goldMult = s.goldMult + 0.10f) to sh
         },
-        ShopItemDef("belt", "Titan Belt", "+30 Max HP • +2 HP/sec", Rarity.UNCOMMON, 19, "heal") { s, sh ->
-            s.copy(maxHp = s.maxHp + 30f, hpRegen = s.hpRegen + 2.0f) to sh
+        ShopItemDef("belt", "Titan Belt", "+20 Max HP • +1 HP/sec", Rarity.UNCOMMON, 24, "heal") { s, sh ->
+            s.copy(maxHp = s.maxHp + 20f, hpRegen = s.hpRegen + 1.0f) to sh
         },
     )
 
     val allRelics = listOf(
-        RelicDef("phoenix", "Phoenix Feather", "Revive once at 50% HP + fire blast", Rarity.EPIC, 34, "phoenix", 0xFFFF6B35),
-        RelicDef("storm_heart", "Storm Heart", "Auto-zaps 3 foes every 5s", Rarity.RARE, 28, "bolt", 0xFF38BDF8),
-        RelicDef("frost_ring", "Frost Nova Ring", "Freezes nearby foes when hit", Rarity.RARE, 26, "snowflake", 0xFF7DD3FC),
-        RelicDef("thorns", "Thorns Carapace", "Reflects 160% DMG • +8% Armor", Rarity.UNCOMMON, 22, "shield", 0xFF4ADE80),
-        RelicDef("chalice", "Vampiric Chalice", "Heal 6% HP per 10 KOs • +5% Steal", Rarity.RARE, 27, "heart", 0xFFFF4D6D),
-        RelicDef("idol", "Coin Magnet Idol", "2x Magnet Range • +25% Gold", Rarity.UNCOMMON, 22, "magnet", 0xFFFDE047),
-        RelicDef("overclock", "Overclock Gear", "-20% Cooldowns • +14% Atk Spd", Rarity.RARE, 28, "speed", 0xFF22D3EE),
-        RelicDef("meteor_totem", "Meteor Totem", "Drops explosive meteor every 6s", Rarity.EPIC, 32, "fire", 0xFFFB923C),
-        RelicDef("titan_knuckle", "Titan Knuckle", "+35% KB • +20% Size • +18% DMG", Rarity.UNCOMMON, 25, "hammer", 0xFFC084FC),
-        RelicDef("clover", "Lucky Clover", "+30% Luck • +12% Crit Chance", Rarity.UNCOMMON, 23, "star", 0xFF84CC16),
-        RelicDef("hourglass", "Chrono Hourglass", "Dash freezes nearby foes briefly", Rarity.EPIC, 30, "hourglass", 0xFFA78BFA),
-        RelicDef("golden_crown", "Golden Crown", "+45% XP & Gold • Bonus Elite loot", Rarity.EPIC, 34, "crown", 0xFFFBBF24),
+        RelicDef("phoenix", "Phoenix Feather", "Revive once at 35% HP + fire blast", Rarity.EPIC, 46, "phoenix", 0xFFFF6B35),
+        RelicDef("storm_heart", "Storm Heart", "Auto-zaps 3 foes every 6.5s", Rarity.RARE, 38, "bolt", 0xFF38BDF8),
+        RelicDef("frost_ring", "Frost Nova Ring", "Freezes nearby foes when hit", Rarity.RARE, 36, "snowflake", 0xFF7DD3FC),
+        RelicDef("thorns", "Thorns Carapace", "Reflects 110% DMG • +5% Armor", Rarity.UNCOMMON, 32, "shield", 0xFF4ADE80),
+        RelicDef("chalice", "Vampiric Chalice", "Heal 4% HP per 12 KOs • +3% Steal", Rarity.RARE, 38, "heart", 0xFFFF4D6D),
+        RelicDef("idol", "Coin Magnet Idol", "1.5x Magnet Range • +15% Gold", Rarity.UNCOMMON, 32, "magnet", 0xFFFDE047),
+        RelicDef("overclock", "Overclock Gear", "-12% Cooldowns • +8% Atk Spd", Rarity.RARE, 40, "speed", 0xFF22D3EE),
+        RelicDef("meteor_totem", "Meteor Totem", "Drops explosive meteor every 8s", Rarity.EPIC, 45, "fire", 0xFFFB923C),
+        RelicDef("titan_knuckle", "Titan Knuckle", "+22% KB • +12% Size • +10% DMG", Rarity.UNCOMMON, 36, "hammer", 0xFFC084FC),
+        RelicDef("clover", "Lucky Clover", "+18% Luck • +7% Crit Chance", Rarity.UNCOMMON, 34, "star", 0xFF84CC16),
+        RelicDef("hourglass", "Chrono Hourglass", "Dash freezes nearby foes briefly", Rarity.EPIC, 42, "hourglass", 0xFFA78BFA),
+        RelicDef("golden_crown", "Golden Crown", "+25% XP & Gold • Bonus Elite loot", Rarity.EPIC, 48, "crown", 0xFFFBBF24),
+        RelicDef("blood_fang", "Crimson Fang", "+25% Crit DMG • +10% vs Elites", Rarity.UNCOMMON, 34, "fang", 0xFFEF4444),
+        RelicDef("wind_anklet", "Gale Anklet", "+12% Move Spd • -14% Dash CD", Rarity.UNCOMMON, 32, "run", 0xFF34D399),
+        RelicDef("venom_vial", "Venom Vial", "Toxic cloud burst on KOs", Rarity.RARE, 38, "poison", 0xFF84CC16),
+        RelicDef("mirror_prism", "Mirror Prism", "15% chance hits chain lightning", Rarity.RARE, 40, "prism", 0xFFE879F9),
+        RelicDef("war_drum", "War Drum", "2s Frenzy per wave • +6% Atk Spd", Rarity.RARE, 38, "drum", 0xFFF59E0B),
+        RelicDef("aegis_core", "Aegis Core", "+1 Max Shield • Faster recharge", Rarity.EPIC, 46, "aegis", 0xFF60A5FA),
+        RelicDef("ember_boots", "Ember Boots", "Dash leaves burning fire blast", Rarity.UNCOMMON, 35, "ember", 0xFFF97316),
+        RelicDef("gravity_well", "Gravity Well", "Pulls & crushes foes every 9s", Rarity.EPIC, 44, "gravity", 0xFF8B5CF6),
+        RelicDef("scholar_tome", "Scholar's Tome", "+20% XP Gain • +12% Magnet", Rarity.RARE, 36, "book", 0xFF38BDF8),
+        RelicDef("medkit", "Field Medkit", "+25 Max HP • +1.5 HP/s Regen", Rarity.UNCOMMON, 34, "medkit", 0xFF2DD4BF),
+        RelicDef("golden_dice", "Loaded Dice", "+25% Luck • Bonus crate gold", Rarity.RARE, 38, "dice", 0xFFFACC15),
+        RelicDef("sun_dial", "Solar Sundial", "Solar wave on Slam • -10% Slam CD", Rarity.EPIC, 46, "sun", 0xFFFBBF24),
     )
 
     fun pickEnemyDef(wave: Int, rng: Random): MonsterDef {
@@ -199,14 +211,15 @@ object GameCatalog {
         ownedRelicIds: Set<String>,
         itemPurchaseCounts: Map<String, Int>,
         weaponPurchaseCounts: Map<WeaponType, Int>,
+        wave: Int,
         nextOfferId: () -> Int,
         rng: Random,
     ): List<ShopOffer> {
         val offers = mutableListOf<ShopOffer>()
-        // 2 weapons (include chance to match owned weapon for T1->T2->T3->T4->EVO merging!)
+        // 2 weapons (reduced chance to match owned weapon for slower tier progression)
         val wPool = WeaponType.entries.shuffled(rng)
         val pickedTypes = mutableListOf<WeaponType>()
-        if (weapons.isNotEmpty() && rng.nextFloat() < 0.6f) {
+        if (weapons.isNotEmpty() && rng.nextFloat() < 0.38f) {
             pickedTypes.add(weapons.random(rng).type)
         }
         for (wt in wPool) {
@@ -221,9 +234,9 @@ object GameCatalog {
             val price = scaledWeaponPrice(wt, rarity, boughtCount)
             offers.add(ShopOffer.WeaponOffer(nextOfferId(), wt, rarity, price, false, canMerge, boughtCount))
         }
-        // 1–2 unique unowned Relics per shop roll
+        // 1 unowned Relic per shop roll (chance for a 2nd starting at Wave 4)
         val availableRelics = allRelics.filter { it.id !in ownedRelicIds }.shuffled(rng)
-        val relicSlots = if (availableRelics.size >= 2 && rng.nextFloat() < 0.55f) 2 else 1
+        val relicSlots = if (wave >= 4 && availableRelics.size >= 2 && rng.nextFloat() < 0.35f) 2 else 1
         availableRelics.take(relicSlots).forEach { r ->
             offers.add(ShopOffer.RelicOffer(nextOfferId(), r, r.price, r.rarity, false))
         }
@@ -235,6 +248,11 @@ object GameCatalog {
             offers.add(ShopOffer.ItemOffer(nextOfferId(), item, price, item.rarity, false, boughtCount))
         }
         return offers
+    }
+
+    fun waveSpawnCount(wave: Int): Int {
+        val idx = (wave - 1).coerceAtLeast(0)
+        return 50 + idx * 18
     }
 
     fun waveDuration(wave: Int): Float = 60f

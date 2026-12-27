@@ -24,19 +24,29 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Hardware
 import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Loop
+import androidx.compose.material.icons.rounded.MedicalServices
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SportsBaseball
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Waves
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
@@ -304,8 +314,19 @@ fun upgradeIcon(key: String): ImageVector = when (key) {
     "snowflake" -> Icons.Rounded.AcUnit
     "hourglass" -> Icons.Rounded.HourglassBottom
     "crown" -> Icons.Rounded.WorkspacePremium
-    "phoenix" -> Icons.Rounded.Whatshot
+    "phoenix", "ember" -> Icons.Rounded.Whatshot
     "fire" -> Icons.Rounded.LocalFireDepartment
+    "fang" -> Icons.Rounded.Bolt
+    "run" -> Icons.Rounded.DirectionsRun
+    "poison" -> Icons.Rounded.Science
+    "prism" -> Icons.Rounded.Diamond
+    "drum" -> Icons.Rounded.MusicNote
+    "aegis" -> Icons.Rounded.Security
+    "gravity" -> Icons.Rounded.BlurOn
+    "book" -> Icons.Rounded.MenuBook
+    "medkit" -> Icons.Rounded.MedicalServices
+    "dice" -> Icons.Rounded.Casino
+    "sun" -> Icons.Rounded.WbSunny
     else -> Icons.Rounded.LocalFireDepartment
 }
 

@@ -181,6 +181,7 @@ private fun NexisPlaygroundApp(vm: GameViewModel = viewModel()) {
                 onPause = { engine.pauseGame() },
                 onToggleSound = { vm.toggleSound() },
                 onToggleMusic = { vm.toggleMusic() },
+                onNextTrack = { engine.skipMusicTrack() },
                 onDash = { engine.triggerDash() },
                 onSlam = { engine.triggerSlam() },
             )

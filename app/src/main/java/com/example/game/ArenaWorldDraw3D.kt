@@ -1,0 +1,1156 @@
+package com.example.game
+
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+
+internal const val Z_SCALE = 0.72f       // Oblique 2.5D camera tilt foreshortening
+internal const val WALL_HEIGHT_U = 1.55f // Extruded vertical wall height in world units
+internal const val CRATE_HEIGHT_U = 0.88f
+
+// Consistent upper-left key light casting soft SE shadows across the entire 2.5D world
+internal const val SHADOW_DIR_X = 0.34f
+internal const val SHADOW_DIR_Y = 0.24f
+
+internal val DeepTwilight = Color(0xFF141930)
+internal val SoftInk = Color(0xFF0E1328)
+internal val WarmBrass = Color(0xFFE9C46A)
+
+internal fun Color.blendToward(target: Color, amount: Float): Color {
+    val t = amount.coerceIn(0f, 1f)
+    return Color(
+        red = red + (target.red - red) * t,
+        green = green + (target.green - green) * t,
+        blue = blue + (target.blue - blue) * t,
+        alpha = alpha + (target.alpha - alpha) * t,
+    )
+}
+
+internal fun Color.mulShade(factor: Float): Color = Color(
+    red = (red * factor).coerceIn(0f, 1f),
+    green = (green * factor).coerceIn(0f, 1f),
+    blue = (blue * factor).coerceIn(0f, 1f),
+    alpha = alpha,
+)
+
+/**
+ * Casts an angled 3D ground shadow polygon stretching down-right (SE) from the base footprint.
+ */
+internal fun DrawScope.drawBoxCastShadow(
+    left: Float,
+    top: Float,
+    w: Float,
+    d: Float,
+    heightPx: Float,
+    alpha: Float = 0.26f,
+) {
+    val sx = heightPx * SHADOW_DIR_X
+    val sy = heightPx * SHADOW_DIR_Y
+    val p = Path().apply {
+        moveTo(left + w, top)
+        lineTo(left + w + sx, top + sy)
+        lineTo(left + w + sx, top + d + sy)
+        lineTo(left + sx, top + d + sy)
+        lineTo(left, top + d)
+        lineTo(left + w, top + d)
+        close()
+    }
+    drawPath(p, Color(0xFF060A1B).copy(alpha = alpha))
+}
+
+internal fun DrawScope.drawExtrudedWall25D(
+    w: RoomWall,
+    left: Float,
+    top: Float,
+    u: Float,
+    uz: Float,
+    ps: Float,
+) {
+    val ww = w.w * u
+    val wd = w.d * uz
+    val wallH = WALL_HEIGHT_U * u
+    val sideDepth = (u * 0.22f).coerceAtMost(ww * 0.20f)
+    val corner = (u * 0.08f).coerceAtMost(ww * 0.22f)
+
+    // 1. Subtle floor ambient occlusion collar hugging the wall base
+    drawRoundRect(
+        color = Color(0xFF06091A).copy(alpha = 0.22f),
+        topLeft = Offset(left - 2.5f * ps, top - 1.5f * ps),
+        size = Size(ww + sideDepth + 5f * ps, wd + 4f * ps),
+        cornerRadius = CornerRadius(u * 0.14f),
+    )
+
+    // 2. Right oblique 3D shaded side face (connecting top-right & bottom-right corners)
+    val rightFace = Path().apply {
+        moveTo(left + ww, top - wallH)
+        lineTo(left + ww + sideDepth, top - wallH + sideDepth * 0.55f)
+        lineTo(left + ww + sideDepth, top + wd + sideDepth * 0.55f)
+        lineTo(left + ww, top + wd)
+        close()
+    }
+    drawPath(
+        rightFace,
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0xFF21284B), Color(0xFF131830)),
+            startY = top - wallH,
+            endY = top + wd,
+        ),
+    )
+
+    // 3. Front vertical stone-slate facade (with recessed masonry seams + lower AO plinth)
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0xFF394575), Color(0xFF263056), Color(0xFF1B2240)),
+            startY = top + wd - wallH,
+            endY = top + wd,
+        ),
+        topLeft = Offset(left, top + wd - wallH),
+        size = Size(ww, wallH),
+    )
+
+    // Stone courses / subtle horizontal mortar line + vertical block seams
+    val courseY = top + wd - wallH * 0.50f
+    drawLine(
+        color = Color(0xFF141A33).copy(alpha = 0.34f),
+        start = Offset(left + 2f * ps, courseY),
+        end = Offset(left + ww - 2f * ps, courseY),
+        strokeWidth = 1.1f * ps,
+    )
+    val segW = u * 2.6f
+    var px = left + segW
+    while (px < left + ww - u * 0.35f) {
+        // Subtle 3D buttress highlight + recessed dark groove
+        drawLine(
+            color = Color(0xFF121730).copy(alpha = 0.60f),
+            start = Offset(px, top + wd - wallH + u * 0.08f),
+            end = Offset(px, top + wd - u * 0.14f),
+            strokeWidth = 1.5f * ps,
+        )
+        drawLine(
+            color = Color(0xFF6B7EB8).copy(alpha = 0.18f),
+            start = Offset(px + 1.4f * ps, top + wd - wallH + u * 0.10f),
+            end = Offset(px + 1.4f * ps, top + wd - u * 0.18f),
+            strokeWidth = 1.1f * ps,
+        )
+        px += segW
+    }
+
+    // Lower plinth ledge protruding slightly visually via gradient highlight
+    val plinthH = u * 0.22f
+    drawRect(
+        color = Color(0xFF141A33).copy(alpha = 0.80f),
+        topLeft = Offset(left, top + wd - plinthH),
+        size = Size(ww, plinthH),
+    )
+    drawLine(
+        color = Color(0xFF5668A3).copy(alpha = 0.30f),
+        start = Offset(left, top + wd - plinthH),
+        end = Offset(left + ww, top + wd - plinthH),
+        strokeWidth = 1.1f * ps,
+    )
+
+    // 4. Sunlit top roof cap (angled bevel gradient from warm NW light to cool SE shade)
+    val roofPath = Path().apply {
+        moveTo(left, top - wallH)
+        lineTo(left + ww, top - wallH)
+        lineTo(left + ww + sideDepth, top - wallH + sideDepth * 0.55f)
+        lineTo(left + ww, top - wallH + wd)
+        lineTo(left, top - wallH + wd)
+        close()
+    }
+    // Use crisp top slab + subtle sunlit lip for clean architectural silhouette
+    drawRoundRect(
+        brush = Brush.linearGradient(
+            colors = listOf(Color(0xFF6576B5), Color(0xFF4B5A94), Color(0xFF394678)),
+            start = Offset(left, top - wallH),
+            end = Offset(left + ww, top - wallH + wd),
+        ),
+        topLeft = Offset(left, top - wallH),
+        size = Size(ww, wd),
+        cornerRadius = CornerRadius(corner),
+    )
+    // Shaded bevel wedge connecting top roof right edge to extruded right face
+    val topSideTri = Path().apply {
+        moveTo(left + ww, top - wallH)
+        lineTo(left + ww + sideDepth, top - wallH + sideDepth * 0.55f)
+        lineTo(left + ww, top - wallH + wd)
+        close()
+    }
+    drawPath(topSideTri, Color(0xFF323E6E))
+    @Suppress("UNUSED_VARIABLE") val unusedRoof = roofPath
+
+    // Key-light specular ridge on NW edges
+    drawLine(
+        color = Color(0xFFB5C5F2).copy(alpha = 0.45f),
+        start = Offset(left + 1.5f * ps, top - wallH + 1f * ps),
+        end = Offset(left + ww - 1.5f * ps, top - wallH + 1f * ps),
+        strokeWidth = 1.4f * ps,
+    )
+    drawLine(
+        color = Color(0xFF9FB2E8).copy(alpha = 0.48f),
+        start = Offset(left + 1.5f * ps, top - wallH + wd - 1f * ps),
+        end = Offset(left + ww - 1.5f * ps, top - wallH + wd - 1f * ps),
+        strokeWidth = 1.4f * ps,
+    )
+    // Soft warm brass inlaid trim recessed inside top cap
+    val inset = 2.4f * ps
+    if (ww > inset * 2.5f && wd > inset * 2.5f) {
+        drawRoundRect(
+            color = WarmBrass.copy(alpha = 0.36f),
+            topLeft = Offset(left + inset, top - wallH + inset),
+            size = Size(ww - inset * 2f, wd - inset * 2f),
+            cornerRadius = CornerRadius((corner - inset).coerceAtLeast(1f)),
+            style = Stroke(width = 1.3f * ps),
+        )
+    }
+
+    // 5. Crisp soft outer ink outline around entire 3D block silhouette
+    val silhouette = Path().apply {
+        moveTo(left, top - wallH)
+        lineTo(left + ww, top - wallH)
+        lineTo(left + ww + sideDepth, top - wallH + sideDepth * 0.55f)
+        lineTo(left + ww + sideDepth, top + wd + sideDepth * 0.55f)
+        lineTo(left + ww, top + wd)
+        lineTo(left, top + wd)
+        close()
+    }
+    drawPath(silhouette, SoftInk.copy(alpha = 0.88f), style = Stroke(1.6f * ps, join = StrokeJoin.Round))
+    drawLine(
+        SoftInk.copy(alpha = 0.72f),
+        Offset(left + ww, top - wallH + wd),
+        Offset(left + ww, top + wd),
+        1.2f * ps,
+    )
+}
+
+internal fun DrawScope.drawExtrudedCrate25D(
+    c: Crate,
+    cx: Float,
+    cy: Float,
+    u: Float,
+    uz: Float,
+    ps: Float,
+) {
+    val szW = if (c.isChest) u * 1.18f else u * 0.96f
+    val szD = if (c.isChest) uz * 1.02f else uz * 0.84f
+    val h = if (c.isChest) CRATE_HEIGHT_U * 1.02f * u else CRATE_HEIGHT_U * u
+    val sideX = u * 0.24f
+    val sideY = uz * 0.20f
+    val left = cx - szW * 0.5f
+
+    val topHi = when {
+        c.hitFlash > 0f -> Color.White
+        c.isChest -> Color(0xFFFDE68A)
+        else -> Color(0xFFD99A60)
+    }
+    val topLo = when {
+        c.hitFlash > 0f -> Color(0xFFE2E8F0)
+        c.isChest -> Color(0xFFEAB308)
+        else -> Color(0xFFB36E37)
+    }
+    val frontHi = when {
+        c.hitFlash > 0f -> Color(0xFFE2E8F0)
+        c.isChest -> Color(0xFFD99406)
+        else -> Color(0xFF94562B)
+    }
+    val frontLo = when {
+        c.hitFlash > 0f -> Color(0xFFCBD5E1)
+        c.isChest -> Color(0xFF9F6008)
+        else -> Color(0xFF6B3A19)
+    }
+    val rightCol = when {
+        c.hitFlash > 0f -> Color(0xFF94A3B8)
+        c.isChest -> Color(0xFF7D4906)
+        else -> Color(0xFF4F2A11)
+    }
+
+    // Cast SE ground shadow polygon
+    drawBoxCastShadow(left, cy - szD * 0.45f, szW, szD * 0.58f, h * 1.05f, alpha = 0.30f)
+
+    // Right oblique 3D shaded side face
+    val rightFace = Path().apply {
+        moveTo(left + szW, cy - h - szD * 0.65f)
+        lineTo(left + szW + sideX, cy - h - szD * 0.65f + sideY)
+        lineTo(left + szW + sideX, cy + sideY)
+        lineTo(left + szW, cy)
+        close()
+    }
+    drawPath(rightFace, rightCol)
+
+    // Front extruded face
+    drawRect(
+        brush = Brush.verticalGradient(listOf(frontHi, frontLo), startY = cy - h, endY = cy),
+        topLeft = Offset(left, cy - h),
+        size = Size(szW, h),
+    )
+
+    // Top lid (slightly arched dome on golden chests!)
+    if (c.isChest) {
+        val domeH = u * 0.24f
+        val lidPath = Path().apply {
+            moveTo(left, cy - h)
+            lineTo(left, cy - h - szD * 0.40f)
+            quadraticTo(cx, cy - h - szD * 0.90f - domeH, left + szW, cy - h - szD * 0.40f)
+            lineTo(left + szW, cy - h)
+            close()
+        }
+        drawPath(
+            lidPath,
+            brush = Brush.verticalGradient(listOf(topHi, topLo), startY = cy - h - szD * 0.90f - domeH, endY = cy - h),
+        )
+        drawPath(lidPath, SoftInk, style = Stroke(1.5f * ps, join = StrokeJoin.Round))
+        // Shaded iron reinforcing straps curving over chest
+        for (frac in listOf(0.24f, 0.76f)) {
+            val sx = left + szW * frac
+            drawLine(Color(0xFF78350F).copy(alpha = 0.85f), Offset(sx, cy - h - szD * 0.58f), Offset(sx, cy), 2.4f * ps)
+        }
+        // Horizontal band + 3D protruding brass latch
+        drawRect(Color(0xFF78350F).copy(alpha = 0.88f), Offset(left + 1.5f * ps, cy - h * 0.62f), Size(szW - 3f * ps, u * 0.16f))
+        drawRoundRect(
+            SoftInk,
+            Offset(cx - u * 0.16f, cy - h * 0.68f),
+            Size(u * 0.32f, u * 0.34f),
+            CornerRadius(u * 0.08f),
+        )
+        drawRoundRect(
+            Color(0xFFFEF08A),
+            Offset(cx - u * 0.12f, cy - h * 0.64f),
+            Size(u * 0.24f, u * 0.25f),
+            CornerRadius(u * 0.06f),
+        )
+        drawCircle(Color(0xFF78350F), radius = u * 0.045f, center = Offset(cx, cy - h * 0.50f))
+    } else {
+        // 3D slanted top wood lid
+        val topFace = Path().apply {
+            moveTo(left, cy - h)
+            lineTo(left + sideX, cy - h - szD * 0.65f + sideY)
+            lineTo(left + szW + sideX, cy - h - szD * 0.65f + sideY)
+            lineTo(left + szW, cy - h)
+            close()
+        }
+        drawPath(
+            topFace,
+            brush = Brush.linearGradient(
+                colors = listOf(topHi, topLo),
+                start = Offset(left, cy - h - szD * 0.65f),
+                end = Offset(left + szW + sideX, cy - h),
+            ),
+        )
+        // Crossed diagonal timber braces + plank seams
+        drawLine(Color(0xFF4F2A11).copy(alpha = 0.72f), Offset(left + szW * 0.14f, cy - h * 0.86f), Offset(left + szW * 0.86f, cy - h * 0.14f), 2.0f * ps, StrokeCap.Round)
+        drawLine(Color(0xFF4F2A11).copy(alpha = 0.72f), Offset(left + szW * 0.86f, cy - h * 0.86f), Offset(left + szW * 0.14f, cy - h * 0.14f), 2.0f * ps, StrokeCap.Round)
+        // Top bevel highlight
+        drawLine(Color(0xFFF3CFA4).copy(alpha = 0.45f), Offset(left + 1.5f * ps, cy - h + 1f * ps), Offset(left + szW - 1.5f * ps, cy - h + 1f * ps), 1.3f * ps)
+        drawPath(topFace, SoftInk, style = Stroke(1.4f * ps, join = StrokeJoin.Round))
+    }
+
+    drawRect(SoftInk, Offset(left, cy - h), Size(szW, h), style = Stroke(1.5f * ps))
+    drawPath(rightFace, SoftInk, style = Stroke(1.4f * ps, join = StrokeJoin.Round))
+}
+
+internal fun DrawScope.drawJumpPad3D(
+    px: Float,
+    py: Float,
+    u: Float,
+    uz: Float,
+    ps: Float,
+    worldTime: Float,
+    phase: Float,
+) {
+    val pulse = 0.92f + sin(worldTime * 4.2f + phase) * 0.08f
+    val h = u * 0.28f
+    // Soft ground shadow stretched SE
+    drawOval(
+        Color(0xFF060A1B).copy(alpha = 0.34f),
+        Offset(px - 1.50f * u + u * 0.14f, py - 1.25f * uz + h + u * 0.10f),
+        Size(3.04f * u, 2.75f * uz),
+    )
+    // Extruded cylindrical base skirt with side-to-side lighting gradient
+    drawOval(
+        brush = Brush.horizontalGradient(
+            colors = listOf(Color(0xFF155E75), Color(0xFF0B3B4D), Color(0xFF082532)),
+            startX = px - 1.50f * u,
+            endX = px + 1.50f * u,
+        ),
+        topLeft = Offset(px - 1.50f * u, py - 1.42f * uz + h),
+        size = Size(3.00f * u, 2.84f * uz),
+    )
+    drawRect(
+        brush = Brush.horizontalGradient(
+            colors = listOf(Color(0xFF164E63), Color(0xFF0E7490), Color(0xFF083344)),
+            startX = px - 1.50f * u,
+            endX = px + 1.50f * u,
+        ),
+        topLeft = Offset(px - 1.50f * u, py),
+        size = Size(3.00f * u, h),
+    )
+    // Sculpted concave top pad
+    drawOval(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFF67E8F9).copy(alpha = 0.55f), Color(0xFF0E7490), Color(0xFF0C4A6E)),
+            center = Offset(px - u * 0.25f, py - uz * 0.25f),
+            radius = 1.8f * u,
+        ),
+        topLeft = Offset(px - 1.50f * u, py - 1.42f * uz),
+        size = Size(3.00f * u, 2.84f * uz),
+    )
+    drawOval(
+        Color(0xFFA5F3FC).copy(alpha = 0.85f),
+        Offset(px - 1.12f * u * pulse, py - 1.06f * uz * pulse),
+        Size(2.24f * u * pulse, 2.12f * uz * pulse),
+        style = Stroke(2.2f * ps),
+    )
+    // Floating bobbing 3D chevron hovering ABOVE the pad
+    val lift = u * (0.26f + 0.14f * sin(worldTime * 4.5f + phase))
+    val chevShadow = Path().apply {
+        moveTo(px - u * 0.40f, py + uz * 0.20f)
+        lineTo(px, py - uz * 0.34f)
+        lineTo(px + u * 0.40f, py + uz * 0.20f)
+    }
+    drawPath(chevShadow, Color(0xFF083344).copy(alpha = 0.45f), style = Stroke(2.6f * ps, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    val chev = Path().apply {
+        moveTo(px - u * 0.42f, py + uz * 0.20f - lift)
+        lineTo(px, py - uz * 0.36f - lift)
+        lineTo(px + u * 0.42f, py + uz * 0.20f - lift)
+    }
+    drawPath(chev, Color(0xFFE0F2FE).copy(alpha = 0.94f), style = Stroke(2.6f * ps, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+internal fun DrawScope.drawTeleporter3D(
+    px: Float,
+    py: Float,
+    u: Float,
+    uz: Float,
+    ps: Float,
+    c: Color,
+    worldTime: Float,
+) {
+    val h = u * 0.24f
+    // Vertical soft energy cylinder
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color.Transparent, c.copy(alpha = 0.10f), c.copy(alpha = 0.24f)),
+            startY = py - u * 3.8f,
+            endY = py,
+        ),
+        topLeft = Offset(px - u * 1.15f, py - u * 3.8f),
+        size = Size(u * 2.30f, u * 3.8f),
+    )
+    // Stepped 3D stone base rim
+    drawOval(Color(0xFF060A1B).copy(alpha = 0.32f), Offset(px - 1.78f * u + u * 0.10f, py - 1.62f * uz + h + u * 0.08f), Size(3.56f * u, 3.24f * uz))
+    drawOval(Color(0xFF1E293B), Offset(px - 1.74f * u, py - 1.68f * uz + h), Size(3.48f * u, 3.36f * uz))
+    drawOval(
+        brush = Brush.radialGradient(
+            colors = listOf(c.copy(alpha = 0.42f), Color(0xFF1E293B)),
+            center = Offset(px, py),
+            radius = 1.9f * u,
+        ),
+        topLeft = Offset(px - 1.70f * u, py - 1.64f * uz),
+        size = Size(3.40f * u, 3.28f * uz),
+    )
+    drawOval(c.copy(alpha = 0.55f), Offset(px - 1.70f * u, py - 1.64f * uz), Size(3.40f * u, 3.28f * uz), style = Stroke(1.6f * ps))
+
+    // Staggered dual 3D orbiting rings floating at two heights
+    for (ringIdx in 0..1) {
+        val lift = u * (0.14f + ringIdx * 0.52f + 0.08f * sin(worldTime * 3f + ringIdx * 2f))
+        val rr = (1.30f - ringIdx * 0.24f) * u
+        withTransform({
+            scale(1f, Z_SCALE, Offset(px, py - lift))
+            rotate(worldTime * (if (ringIdx == 0) 130f else -105f), Offset(px, py - lift))
+        }) {
+            drawArc(
+                color = c.copy(alpha = if (ringIdx == 0) 0.90f else 0.65f),
+                startAngle = 0f,
+                sweepAngle = 140f,
+                useCenter = false,
+                topLeft = Offset(px - rr, (py - lift) - rr),
+                size = Size(rr * 2f, rr * 2f),
+                style = Stroke((3.2f - ringIdx * 0.8f) * ps, cap = StrokeCap.Round),
+            )
+            drawArc(
+                color = Color.White.copy(alpha = 0.72f),
+                startAngle = 180f,
+                sweepAngle = 135f,
+                useCenter = false,
+                topLeft = Offset(px - rr, (py - lift) - rr),
+                size = Size(rr * 2f, rr * 2f),
+                style = Stroke((2.6f - ringIdx * 0.7f) * ps, cap = StrokeCap.Round),
+            )
+        }
+    }
+}
+
+internal fun DrawScope.drawCampfire25D(cx: Float, cy: Float, u: Float, ps: Float, worldTime: Float) {
+    val pulse = 0.93f + sin(worldTime * 6.5f) * 0.07f
+    val stones = 8
+    // Glowing ash/ember floor bed
+    drawOval(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFFB923C).copy(alpha = 0.62f), Color(0xFF451A03)),
+            center = Offset(cx, cy),
+            radius = u * 0.75f,
+        ),
+        topLeft = Offset(cx - u * 0.70f, cy - u * 0.30f),
+        size = Size(u * 1.40f, u * 0.60f),
+    )
+
+    // Back half of 3D river-stone ring
+    for (k in 0 until stones) {
+        val a = k * (2f * PI.toFloat() / stones)
+        if (sin(a) >= 0f) continue
+        val stx = cx + cos(a) * u * 0.72f
+        val sty = cy + sin(a) * u * 0.30f
+        drawCircle(SoftInk, radius = u * 0.20f, center = Offset(stx, sty))
+        drawCircle(Color(0xFF475569), radius = u * 0.17f, center = Offset(stx, sty))
+        drawCircle(Color(0xFF94A3B8).copy(alpha = 0.7f), radius = u * 0.07f, center = Offset(stx - u * 0.05f, sty - u * 0.06f))
+    }
+
+    // Crossed 3D cylindrical wooden logs with shaded undersides & light edges
+    for (sign in listOf(-1f, 1f)) {
+        drawLine(Color(0xFF451A03), Offset(cx - sign * u * 0.48f, cy - u * 0.08f + 2f * ps), Offset(cx + sign * u * 0.48f, cy + u * 0.12f + 2f * ps), 5.6f * ps, StrokeCap.Round)
+        drawLine(Color(0xFF92400E), Offset(cx - sign * u * 0.46f, cy - u * 0.10f), Offset(cx + sign * u * 0.46f, cy + u * 0.10f), 4.0f * ps, StrokeCap.Round)
+        drawLine(Color(0xFFD97706).copy(alpha = 0.6f), Offset(cx - sign * u * 0.38f, cy - u * 0.13f), Offset(cx + sign * u * 0.38f, cy + u * 0.06f), 1.6f * ps, StrokeCap.Round)
+    }
+
+    // Soft three-tone layered flame rising vertically
+    val outer = Path().apply {
+        moveTo(cx - u * 0.36f, cy - u * 0.06f)
+        quadraticTo(cx - u * 0.42f, cy - u * 0.62f * pulse, cx, cy - u * 1.18f * pulse)
+        quadraticTo(cx + u * 0.42f, cy - u * 0.62f * pulse, cx + u * 0.36f, cy - u * 0.06f)
+        close()
+    }
+    drawPath(outer, Color(0xFFFB923C))
+    val mid = Path().apply {
+        moveTo(cx - u * 0.22f, cy - u * 0.06f)
+        quadraticTo(cx - u * 0.26f, cy - u * 0.44f * pulse, cx, cy - u * 0.80f * pulse)
+        quadraticTo(cx + u * 0.26f, cy - u * 0.44f * pulse, cx + u * 0.22f, cy - u * 0.06f)
+        close()
+    }
+    drawPath(mid, Color(0xFFFDE047))
+    drawCircle(Color(0xFFFFFBEB), radius = u * 0.13f * pulse, center = Offset(cx, cy - u * 0.25f))
+
+    // Front half of 3D river-stone ring (depth-layered in front of logs & base flame!)
+    for (k in 0 until stones) {
+        val a = k * (2f * PI.toFloat() / stones)
+        if (sin(a) < 0f) continue
+        val stx = cx + cos(a) * u * 0.72f
+        val sty = cy + sin(a) * u * 0.30f
+        drawOval(Color(0xFF060A1B).copy(alpha = 0.35f), Offset(stx - u * 0.18f, sty + u * 0.06f), Size(u * 0.36f, u * 0.16f))
+        drawCircle(SoftInk, radius = u * 0.21f, center = Offset(stx, sty))
+        drawCircle(Color(0xFF64748B), radius = u * 0.18f, center = Offset(stx, sty))
+        drawCircle(Color(0xFFCBD5E1).copy(alpha = 0.65f), radius = u * 0.075f, center = Offset(stx - u * 0.05f, sty - u * 0.06f))
+    }
+}
+
+internal fun DrawScope.drawShrine25D(sh: Shrine, cx: Float, cy: Float, u: Float, ps: Float, worldTime: Float) {
+    val bob = sin(worldTime * 3.2f) * u * 0.12f
+    val crystal = if (sh.done) Color(0xFF4ADE80) else Color(0xFF38BDF8)
+    val crystalHi = if (sh.done) Color(0xFFDCFCE7) else Color(0xFFE0F2FE)
+    val crystalDark = crystal.mulShade(0.62f)
+    val sideX = u * 0.20f
+    val sideY = u * 0.13f
+
+    // Cast SE shadow on ground
+    drawBoxCastShadow(cx - u * 0.74f, cy - u * 0.22f, u * 1.48f, u * 0.44f, u * 1.35f, alpha = 0.28f)
+
+    // Lower 3D stepped base slab
+    val bw = u * 1.48f
+    val bh = u * 0.28f
+    drawRect(Color(0xFF1E293B), Offset(cx - bw * 0.5f, cy - bh), Size(bw, bh))
+    drawPath(
+        Path().apply {
+            moveTo(cx + bw * 0.5f, cy - bh)
+            lineTo(cx + bw * 0.5f + sideX, cy - bh - sideY)
+            lineTo(cx + bw * 0.5f + sideX, cy - sideY)
+            lineTo(cx + bw * 0.5f, cy)
+            close()
+        },
+        Color(0xFF0F172A),
+    )
+    drawRect(Color(0xFF475569), Offset(cx - bw * 0.5f, cy - bh - u * 0.16f), Size(bw, u * 0.16f))
+    drawRect(SoftInk, Offset(cx - bw * 0.5f, cy - bh - u * 0.16f), Size(bw, bh + u * 0.16f), style = Stroke(1.4f * ps))
+
+    // Upper 3D stone column with rune glow
+    val pw = u * 0.96f
+    val ph = u * 0.82f
+    val pyTop = cy - bh - u * 0.12f - ph
+    drawRect(
+        brush = Brush.verticalGradient(listOf(Color(0xFF52637A), Color(0xFF28344B)), startY = pyTop, endY = pyTop + ph),
+        topLeft = Offset(cx - pw * 0.5f, pyTop),
+        size = Size(pw, ph),
+    )
+    val colRight = Path().apply {
+        moveTo(cx + pw * 0.5f, pyTop)
+        lineTo(cx + pw * 0.5f + sideX * 0.8f, pyTop - sideY * 0.8f)
+        lineTo(cx + pw * 0.5f + sideX * 0.8f, pyTop + ph - sideY * 0.8f)
+        lineTo(cx + pw * 0.5f, pyTop + ph)
+        close()
+    }
+    drawPath(colRight, Color(0xFF1A2438))
+    drawRect(Color(0xFF7B8FA8), Offset(cx - u * 0.62f, pyTop - u * 0.22f), Size(u * 1.24f, u * 0.24f))
+    drawRect(crystal.copy(alpha = 0.72f), Offset(cx - u * 0.22f, pyTop + ph * 0.34f), Size(u * 0.44f, u * 0.16f))
+    drawRect(SoftInk, Offset(cx - pw * 0.5f, pyTop), Size(pw, ph), style = Stroke(1.5f * ps))
+    drawPath(colRight, SoftInk, style = Stroke(1.4f * ps, join = StrokeJoin.Round))
+    drawRect(SoftInk, Offset(cx - u * 0.62f, pyTop - u * 0.22f), Size(u * 1.24f, u * 0.24f), style = Stroke(1.5f * ps))
+
+    val cryY = pyTop - u * 1.05f + bob
+
+    // Soft halo behind floating crystal
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(crystal.copy(alpha = 0.34f), Color.Transparent),
+            center = Offset(cx, cryY),
+            radius = u * 1.08f,
+        ),
+        radius = u * 1.08f,
+        center = Offset(cx, cryY),
+    )
+
+    // Back orbiting rune stones
+    for (k in 0..1) {
+        val oa = worldTime * 1.8f + k * PI.toFloat()
+        if (sin(oa) >= 0f) continue
+        val rx = cx + cos(oa) * u * 0.86f
+        val ry = cryY + sin(oa) * u * 0.24f
+        drawCircle(crystalDark, radius = u * 0.14f, center = Offset(rx, ry))
+        drawCircle(SoftInk, radius = u * 0.14f, center = Offset(rx, ry), style = Stroke(1.1f * ps))
+    }
+
+    // Rotating 3D octahedron crystal (4 visible facets shifting specular shade smoothly!)
+    val rot = worldTime * 1.4f
+    val ridgeX = sin(rot) * u * 0.40f
+    val topPt = Offset(cx, cryY - u * 0.72f)
+    val botPt = Offset(cx, cryY + u * 0.72f)
+    val leftPt = Offset(cx - u * 0.44f, cryY)
+    val rightPt = Offset(cx + u * 0.44f, cryY)
+    val midPt = Offset(cx + ridgeX, cryY + u * 0.08f)
+
+    drawPath(Path().apply { moveTo(topPt.x, topPt.y); lineTo(midPt.x, midPt.y); lineTo(leftPt.x, leftPt.y); close() }, crystalHi)
+    drawPath(Path().apply { moveTo(topPt.x, topPt.y); lineTo(rightPt.x, rightPt.y); lineTo(midPt.x, midPt.y); close() }, crystal)
+    drawPath(Path().apply { moveTo(botPt.x, botPt.y); lineTo(leftPt.x, leftPt.y); lineTo(midPt.x, midPt.y); close() }, crystal)
+    drawPath(Path().apply { moveTo(botPt.x, botPt.y); lineTo(midPt.x, midPt.y); lineTo(rightPt.x, rightPt.y); close() }, crystalDark)
+    val outer = Path().apply {
+        moveTo(topPt.x, topPt.y); lineTo(rightPt.x, rightPt.y); lineTo(botPt.x, botPt.y); lineTo(leftPt.x, leftPt.y); close()
+    }
+    drawPath(outer, SoftInk, style = Stroke(1.5f * ps, join = StrokeJoin.Round))
+
+    // Front orbiting rune stones
+    for (k in 0..1) {
+        val oa = worldTime * 1.8f + k * PI.toFloat()
+        if (sin(oa) < 0f) continue
+        val rx = cx + cos(oa) * u * 0.86f
+        val ry = cryY + sin(oa) * u * 0.24f
+        drawCircle(crystalHi, radius = u * 0.15f, center = Offset(rx, ry))
+        drawCircle(SoftInk, radius = u * 0.15f, center = Offset(rx, ry), style = Stroke(1.2f * ps))
+    }
+}
+
+internal fun DrawScope.drawEnergyGate25D(
+    gx: Float,
+    gy: Float,
+    gw: Float,
+    gd: Float,
+    u: Float,
+    ps: Float,
+    baseCol: Color,
+    gatePulse: Float,
+    worldTime: Float,
+) {
+    val barH = u * 1.16f
+    // Soft grounded emitter channel glow
+    drawRoundRect(
+        color = baseCol.copy(alpha = 0.20f * gatePulse),
+        topLeft = Offset(gx - 3.5f * ps, gy - 3.5f * ps),
+        size = Size(gw + 7f * ps, gd + 7f * ps),
+        cornerRadius = CornerRadius(4f * ps),
+    )
+    // Translucent 3D vertical forcefield curtain
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.46f * gatePulse),
+                baseCol.copy(alpha = 0.34f * gatePulse),
+                baseCol.copy(alpha = 0.14f * gatePulse),
+            ),
+            startY = gy - barH,
+            endY = gy + gd,
+        ),
+        topLeft = Offset(gx, gy - barH),
+        size = Size(gw, gd + barH),
+    )
+    // Animated energy shimmer scanline drifting downward
+    val scanFrac = (worldTime * 0.55f) % 1f
+    val scanY = (gy - barH) + (barH + gd) * scanFrac
+    drawLine(
+        color = Color.White.copy(alpha = 0.34f * gatePulse),
+        start = Offset(gx, scanY),
+        end = Offset(gx + gw, scanY),
+        strokeWidth = 1.5f * ps,
+    )
+    // Glowing top energy rail
+    drawLine(
+        color = Color.White.copy(alpha = 0.78f * gatePulse),
+        start = Offset(gx, gy - barH),
+        end = Offset(gx + gw, gy - barH),
+        strokeWidth = 2.2f * ps,
+        cap = StrokeCap.Round,
+    )
+    drawRect(
+        color = baseCol.copy(alpha = 0.70f * gatePulse),
+        topLeft = Offset(gx, gy - barH),
+        size = Size(gw, gd + barH),
+        style = Stroke(width = 1.5f * ps),
+    )
+
+    // 3D metallic emitter anchor pylons at the ends of short/visible horizontal or vertical gate spans
+    val pylonPositions = if (gw >= gd) {
+        listOf(Offset(gx, gy + gd * 0.5f), Offset(gx + gw, gy + gd * 0.5f))
+    } else {
+        listOf(Offset(gx + gw * 0.5f, gy), Offset(gx + gw * 0.5f, gy + gd))
+    }
+    val pw = u * 0.44f
+    val ph = barH + u * 0.16f
+    for (pos in pylonPositions) {
+        drawRect(
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color(0xFF475569), Color(0xFF1E293B)),
+                startX = pos.x - pw * 0.5f,
+                endX = pos.x + pw * 0.5f,
+            ),
+            topLeft = Offset(pos.x - pw * 0.5f, pos.y - ph),
+            size = Size(pw, ph),
+        )
+        drawCircle(baseCol.copy(alpha = 0.92f * gatePulse), radius = u * 0.16f, center = Offset(pos.x, pos.y - ph + u * 0.12f))
+        drawCircle(Color.White.copy(alpha = 0.85f), radius = u * 0.08f, center = Offset(pos.x - u * 0.03f, pos.y - ph + u * 0.09f))
+        drawRect(SoftInk, Offset(pos.x - pw * 0.5f, pos.y - ph), Size(pw, ph), style = Stroke(1.3f * ps))
+    }
+}
+
+internal fun DrawScope.drawGem25D(g: Gem, px: Float, py: Float, u: Float, ps: Float, worldTime: Float) {
+    val bobFrac = 0.5f + 0.5f * sin(worldTime * 4.5f + g.bobPhase)
+    val lift = u * (0.24f + bobFrac * 0.16f)
+    val gy = py - lift
+    val shadowScale = (1.05f - bobFrac * 0.25f)
+
+    // Height-reactive ground contact shadow
+    drawOval(
+        Color(0xFF060A1B).copy(alpha = 0.26f * shadowScale),
+        Offset(px - u * 0.22f * shadowScale, py + u * 0.04f),
+        Size(u * 0.44f * shadowScale, u * 0.16f * shadowScale),
+    )
+    if (g.kind == GemKind.XP) {
+        // Rotating 3D emerald octahedron crystal
+        val spin = worldTime * 2.6f + g.bobPhase
+        val ridgeX = sin(spin) * u * 0.22f
+        val hw = u * 0.24f
+        val hh = u * 0.34f
+        drawCircle(Color(0xFF4ADE80).copy(alpha = 0.18f), radius = u * 0.42f, center = Offset(px, gy))
+        val topPt = Offset(px, gy - hh)
+        val botPt = Offset(px, gy + hh)
+        val leftPt = Offset(px - hw, gy)
+        val rightPt = Offset(px + hw, gy)
+        val midPt = Offset(px + ridgeX, gy + hh * 0.10f)
+        drawPath(Path().apply { moveTo(topPt.x, topPt.y); lineTo(midPt.x, midPt.y); lineTo(leftPt.x, leftPt.y); close() }, Color(0xFFBBF7D0))
+        drawPath(Path().apply { moveTo(topPt.x, topPt.y); lineTo(rightPt.x, rightPt.y); lineTo(midPt.x, midPt.y); close() }, Color(0xFF4ADE80))
+        drawPath(Path().apply { moveTo(botPt.x, botPt.y); lineTo(leftPt.x, leftPt.y); lineTo(midPt.x, midPt.y); close() }, Color(0xFF22C55E))
+        drawPath(Path().apply { moveTo(botPt.x, botPt.y); lineTo(midPt.x, midPt.y); lineTo(rightPt.x, rightPt.y); close() }, Color(0xFF15803D))
+        val outline = Path().apply {
+            moveTo(topPt.x, topPt.y); lineTo(rightPt.x, rightPt.y); lineTo(botPt.x, botPt.y); lineTo(leftPt.x, leftPt.y); close()
+        }
+        drawPath(outline, SoftInk, style = Stroke(1.2f * ps, join = StrokeJoin.Round))
+    } else {
+        // Spinning 3D thick gold coin with extruded metallic rim edge
+        val spin = worldTime * 3.4f + g.bobPhase
+        val faceW = (abs(cos(spin)) * 0.72f + 0.28f) * u * 0.50f
+        val coinH = u * 0.50f
+        val rimShift = (if (sin(spin) >= 0f) 1f else -1f) * u * 0.08f
+        drawCircle(Color(0xFFFBBF24).copy(alpha = 0.18f), radius = u * 0.40f, center = Offset(px, gy))
+        // Extruded shaded rim side
+        drawOval(Color(0xFFB45309), Offset(px - faceW * 0.5f + rimShift, gy - coinH * 0.5f), Size(faceW, coinH))
+        drawOval(SoftInk, Offset(px - faceW * 0.5f + rimShift, gy - coinH * 0.5f), Size(faceW, coinH), style = Stroke(1.1f * ps))
+        // Front face with top-left specular gleam
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFFFEF08A), Color(0xFFF59E0B), Color(0xFFD97706)),
+                center = Offset(px - faceW * 0.16f, gy - coinH * 0.16f),
+                radius = coinH * 0.72f,
+            ),
+            topLeft = Offset(px - faceW * 0.5f, gy - coinH * 0.5f),
+            size = Size(faceW, coinH),
+        )
+        drawOval(SoftInk, Offset(px - faceW * 0.5f, gy - coinH * 0.5f), Size(faceW, coinH), style = Stroke(1.2f * ps))
+    }
+}
+
+internal fun DrawScope.drawPickup25D(pk: WorldPickup, px: Float, py: Float, u: Float, ps: Float, worldTime: Float) {
+    val bobFrac = 0.5f + 0.5f * sin(worldTime * 3.8f + pk.bobPhase)
+    val lift = u * (0.36f + bobFrac * 0.22f)
+    val shadowScale = 1.05f - bobFrac * 0.26f
+    drawOval(
+        Color(0xFF060A1B).copy(alpha = 0.28f * shadowScale),
+        Offset(px - u * 0.40f * shadowScale, py + u * 0.05f),
+        Size(u * 0.80f * shadowScale, u * 0.28f * shadowScale),
+    )
+    val gy = py - lift
+    when (pk.kind) {
+        PickupKind.HEAL -> {
+            val depth = u * 0.08f
+            drawCircle(Color(0xFF4ADE80).copy(alpha = 0.22f), radius = u * 0.62f, center = Offset(px, gy))
+            // Extruded 3D dark-emerald backing
+            drawRoundRect(Color(0xFF15803D), Offset(px - u * 0.36f + depth, gy - u * 0.14f + depth), Size(u * 0.72f, u * 0.28f), CornerRadius(u * 0.08f))
+            drawRoundRect(Color(0xFF15803D), Offset(px - u * 0.14f + depth, gy - u * 0.36f + depth), Size(u * 0.28f, u * 0.72f), CornerRadius(u * 0.08f))
+            // Lit front face
+            drawRoundRect(Color(0xFF4ADE80), Offset(px - u * 0.36f, gy - u * 0.14f), Size(u * 0.72f, u * 0.28f), CornerRadius(u * 0.08f))
+            drawRoundRect(Color(0xFF4ADE80), Offset(px - u * 0.14f, gy - u * 0.36f), Size(u * 0.28f, u * 0.72f), CornerRadius(u * 0.08f))
+            drawRoundRect(Color(0xFFDCFCE7).copy(alpha = 0.72f), Offset(px - u * 0.07f, gy - u * 0.27f), Size(u * 0.14f, u * 0.54f), CornerRadius(u * 0.05f))
+        }
+        PickupKind.MAGNET -> {
+            val depth = u * 0.08f
+            drawCircle(Color(0xFF38BDF8).copy(alpha = 0.22f), radius = u * 0.62f, center = Offset(px, gy))
+            drawArc(Color(0xFF0369A1), 180f, 180f, false, Offset(px - u * 0.32f + depth, gy - u * 0.30f + depth), Size(u * 0.64f, u * 0.60f), style = Stroke(u * 0.17f, cap = StrokeCap.Round))
+            drawArc(Color(0xFF38BDF8), 180f, 180f, false, Offset(px - u * 0.32f, gy - u * 0.30f), Size(u * 0.64f, u * 0.60f), style = Stroke(u * 0.17f, cap = StrokeCap.Round))
+            drawCircle(Color(0xFFF87171), radius = u * 0.10f, center = Offset(px - u * 0.32f, gy + u * 0.02f))
+            drawCircle(Color(0xFFE0F2FE), radius = u * 0.10f, center = Offset(px + u * 0.32f, gy + u * 0.02f))
+        }
+        PickupKind.FRENZY -> {
+            drawCircle(Color(0xFFF59E0B).copy(alpha = 0.24f), radius = u * 0.62f, center = Offset(px, gy))
+            val bolt = Path().apply {
+                moveTo(px + u * 0.08f, gy - u * 0.42f)
+                lineTo(px - u * 0.26f, gy + u * 0.04f)
+                lineTo(px - u * 0.02f, gy + u * 0.04f)
+                lineTo(px - u * 0.12f, gy + u * 0.42f)
+                lineTo(px + u * 0.26f, gy - u * 0.04f)
+                lineTo(px + u * 0.02f, gy - u * 0.04f)
+                close()
+            }
+            withTransform({ translate(u * 0.06f, u * 0.06f) }) {
+                drawPath(bolt, Color(0xFFB45309))
+            }
+            drawPath(bolt, Color(0xFFFDE047))
+            drawPath(bolt, SoftInk, style = Stroke(1.3f * ps, join = StrokeJoin.Round))
+        }
+        PickupKind.FREEZE -> {
+            drawCircle(Color(0xFF38BDF8).copy(alpha = 0.24f), radius = u * 0.62f, center = Offset(px, gy))
+            val spin = worldTime * 2.1f + pk.bobPhase
+            val ridge = sin(spin) * u * 0.26f
+            val top = Offset(px, gy - u * 0.44f); val bot = Offset(px, gy + u * 0.44f)
+            val lft = Offset(px - u * 0.32f, gy); val rgt = Offset(px + u * 0.32f, gy)
+            val mid = Offset(px + ridge, gy + u * 0.05f)
+            drawPath(Path().apply { moveTo(top.x, top.y); lineTo(mid.x, mid.y); lineTo(lft.x, lft.y); close() }, Color(0xFFE0F2FE))
+            drawPath(Path().apply { moveTo(top.x, top.y); lineTo(rgt.x, rgt.y); lineTo(mid.x, mid.y); close() }, Color(0xFF7DD3FC))
+            drawPath(Path().apply { moveTo(bot.x, bot.y); lineTo(lft.x, lft.y); lineTo(mid.x, mid.y); close() }, Color(0xFF38BDF8))
+            drawPath(Path().apply { moveTo(bot.x, bot.y); lineTo(mid.x, mid.y); lineTo(rgt.x, rgt.y); close() }, Color(0xFF0284C7))
+            val out = Path().apply { moveTo(top.x, top.y); lineTo(rgt.x, rgt.y); lineTo(bot.x, bot.y); lineTo(lft.x, lft.y); close() }
+            drawPath(out, Color.White.copy(alpha = 0.85f), style = Stroke(1.3f * ps, join = StrokeJoin.Round))
+        }
+        PickupKind.GIANT -> {
+            drawCircle(Color(0xFFC084FC).copy(alpha = 0.24f), radius = u * 0.64f, center = Offset(px, gy))
+            // 3D sphere-shaded orb
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFF5D0FE), Color(0xFFC084FC), Color(0xFF6B21A8)),
+                    center = Offset(px - u * 0.11f, gy - u * 0.11f),
+                    radius = u * 0.48f,
+                ),
+                radius = u * 0.37f,
+                center = Offset(px, gy),
+            )
+            drawCircle(Color(0xFFFEF08A), radius = u * 0.14f, center = Offset(px - u * 0.09f, gy - u * 0.10f))
+            drawCircle(SoftInk, radius = u * 0.37f, center = Offset(px, gy), style = Stroke(1.4f * ps))
+        }
+        PickupKind.RELIC -> {
+            val haloR = u * 1.02f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFFEF08A).copy(alpha = 0.44f), Color(0xFFF59E0B).copy(alpha = 0.16f), Color.Transparent),
+                    center = Offset(px, gy),
+                    radius = haloR,
+                ),
+                radius = haloR,
+                center = Offset(px, gy),
+            )
+            // Back half of tilted 3D golden halo ring
+            withTransform({
+                scale(1f, 0.38f, Offset(px, gy))
+                rotate(worldTime * 60f, Offset(px, gy))
+            }) {
+                drawArc(Color(0xFFFBBF24).copy(alpha = 0.65f), 180f, 180f, false, Offset(px - u * 0.72f, gy - u * 0.72f), Size(u * 1.44f, u * 1.44f), style = Stroke(2.4f * ps, cap = StrokeCap.Round))
+            }
+            // Rotating 3D double-pyramid relic gem
+            val spin = worldTime * 2.0f + pk.bobPhase
+            val ridge = sin(spin) * u * 0.32f
+            val top = Offset(px, gy - u * 0.56f); val bot = Offset(px, gy + u * 0.56f)
+            val lft = Offset(px - u * 0.42f, gy); val rgt = Offset(px + u * 0.42f, gy)
+            val mid = Offset(px + ridge, gy + u * 0.06f)
+            drawPath(Path().apply { moveTo(top.x, top.y); lineTo(mid.x, mid.y); lineTo(lft.x, lft.y); close() }, Color(0xFFFEF9C3))
+            drawPath(Path().apply { moveTo(top.x, top.y); lineTo(rgt.x, rgt.y); lineTo(mid.x, mid.y); close() }, Color(0xFFFDE047))
+            drawPath(Path().apply { moveTo(bot.x, bot.y); lineTo(lft.x, lft.y); lineTo(mid.x, mid.y); close() }, Color(0xFFF59E0B))
+            drawPath(Path().apply { moveTo(bot.x, bot.y); lineTo(mid.x, mid.y); lineTo(rgt.x, rgt.y); close() }, Color(0xFFB45309))
+            val outer = Path().apply { moveTo(top.x, top.y); lineTo(rgt.x, rgt.y); lineTo(bot.x, bot.y); lineTo(lft.x, lft.y); close() }
+            drawPath(outer, SoftInk, style = Stroke(1.6f * ps, join = StrokeJoin.Round))
+            // Front half of tilted 3D golden halo ring
+            withTransform({
+                scale(1f, 0.38f, Offset(px, gy))
+                rotate(worldTime * 60f, Offset(px, gy))
+            }) {
+                drawArc(Color(0xFFFEF08A).copy(alpha = 0.90f), 0f, 180f, false, Offset(px - u * 0.72f, gy - u * 0.72f), Size(u * 1.44f, u * 1.44f), style = Stroke(2.6f * ps, cap = StrokeCap.Round))
+            }
+            drawCircle(Color.White, radius = u * 0.085f, center = Offset(px - u * 0.10f, gy - u * 0.16f))
+        }
+    }
+}
+
+internal fun DrawScope.drawProjectile25D(p: Projectile, px: Float, py: Float, u: Float, ps: Float) {
+    drawOval(
+        Color(0xFF060A1B).copy(alpha = 0.24f),
+        Offset(px - u * 0.18f, py + u * 0.04f),
+        Size(u * 0.36f, u * 0.14f),
+    )
+    val gy = py - u * 0.44f
+    val c = Color(p.colorHex)
+    val sp = hypot(p.vx, p.vz).coerceAtLeast(0.01f)
+    val trailLen = u * 0.92f
+    val tx = px - (p.vx / sp) * trailLen
+    val ty = gy - (p.vz / sp) * trailLen * Z_SCALE
+
+    when {
+        p.isBoomerang -> {
+            drawCircle(c.copy(alpha = 0.18f), radius = u * 0.56f, center = Offset(px, gy))
+            withTransform({ rotate(p.spin * 180f / PI.toFloat(), Offset(px, gy)) }) {
+                val bPath = Path().apply {
+                    moveTo(px - u * 0.44f, gy + u * 0.20f)
+                    quadraticTo(px, gy - u * 0.50f, px + u * 0.46f, gy + u * 0.20f)
+                    quadraticTo(px, gy - u * 0.12f, px - u * 0.44f, gy + u * 0.20f)
+                    close()
+                }
+                withTransform({ translate(0f, u * 0.08f) }) {
+                    drawPath(bPath, c.mulShade(0.55f))
+                }
+                drawPath(bPath, c)
+                drawPath(bPath, SoftInk, style = Stroke(1.4f * ps, join = StrokeJoin.Round))
+            }
+        }
+        p.isFireball -> {
+            drawLine(
+                brush = Brush.linearGradient(listOf(Color.Transparent, c.copy(alpha = 0.48f)), Offset(tx, ty), Offset(px, gy)),
+                start = Offset(tx, ty),
+                end = Offset(px, gy),
+                strokeWidth = u * 0.36f,
+                cap = StrokeCap.Round,
+            )
+            drawCircle(c.copy(alpha = 0.32f), radius = u * 0.60f, center = Offset(px, gy))
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFFFFBEB), Color(0xFFFDE047), c, c.mulShade(0.62f)),
+                    center = Offset(px - u * 0.10f, gy - u * 0.10f),
+                    radius = u * 0.48f,
+                ),
+                radius = u * 0.36f,
+                center = Offset(px, gy),
+            )
+        }
+        p.isEnemy -> {
+            drawLine(
+                brush = Brush.linearGradient(listOf(Color.Transparent, Color(0xFFFB7185).copy(alpha = 0.44f)), Offset(tx, ty), Offset(px, gy)),
+                start = Offset(tx, ty),
+                end = Offset(px, gy),
+                strokeWidth = u * 0.22f,
+                cap = StrokeCap.Round,
+            )
+            drawCircle(Color(0xFFFB7185).copy(alpha = 0.24f), radius = u * 0.44f, center = Offset(px, gy))
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFFFF1F2), Color(0xFFFB7185), Color(0xFF9F1239)),
+                    center = Offset(px - u * 0.08f, gy - u * 0.08f),
+                    radius = u * 0.36f,
+                ),
+                radius = u * 0.27f,
+                center = Offset(px, gy),
+            )
+        }
+        else -> {
+            drawLine(
+                brush = Brush.linearGradient(listOf(Color.Transparent, c.copy(alpha = 0.42f)), Offset(tx, ty), Offset(px, gy)),
+                start = Offset(tx, ty),
+                end = Offset(px, gy),
+                strokeWidth = u * 0.18f,
+                cap = StrokeCap.Round,
+            )
+            drawCircle(c.copy(alpha = 0.20f), radius = u * 0.38f, center = Offset(px, gy))
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.White, c, c.mulShade(0.60f)),
+                    center = Offset(px - u * 0.07f, gy - u * 0.07f),
+                    radius = u * 0.30f,
+                ),
+                radius = u * 0.22f,
+                center = Offset(px, gy),
+            )
+        }
+    }
+}
+
+internal fun DrawScope.drawBiomeLandmarks25D(
+    b: BiomePad,
+    cx: Float,
+    cy: Float,
+    u: Float,
+    uz: Float,
+    ps: Float,
+    worldTime: Float,
+) {
+    val border = Color(b.borderHex).blendToward(Color(0xFFE2E8F0), 0.14f)
+    val ls = (b.w.coerceAtMost(b.d) / 52f).coerceIn(0.65f, 1.15f)
+    val su = u * ls
+    val suz = uz * ls
+
+    when (b.name) {
+        "Lava Foundry" -> {
+            val pulse = 0.94f + sin(worldTime * 3.0f) * 0.06f
+            // Sunken dark basalt basin rim giving concave 3D depth
+            drawOval(Color(0xFF1F0C0C).copy(alpha = 0.72f), Offset(cx - 9.8f * su, cy - 7.1f * suz), Size(19.6f * su, 14.2f * suz))
+            drawOval(Color(0xFFFB923C).copy(alpha = 0.36f), Offset(cx - 9f * su, cy - 6.3f * suz), Size(18f * su * pulse, 12.6f * suz * pulse))
+            drawOval(Color(0xFFFDE047).copy(alpha = 0.28f), Offset(cx - 4.8f * su, cy - 3.2f * suz), Size(9.6f * su, 6.4f * suz))
+            drawArc(Color(0xFF7C2D12).copy(alpha = 0.55f), 190f, 160f, false, Offset(cx - 9.4f * su, cy - 6.8f * suz), Size(18.8f * su, 13.6f * suz), style = Stroke(2.2f * ps))
+            for (k in 0 until 6) {
+                val a = k * (PI.toFloat() / 3f) + 0.3f
+                drawLine(
+                    Color(0xFFFB923C).copy(alpha = 0.26f),
+                    Offset(cx + cos(a) * 5.2f * su, cy + sin(a) * 5.2f * suz),
+                    Offset(cx + cos(a) * 15.5f * su, cy + sin(a) * 15.5f * suz),
+                    strokeWidth = 2.0f * ps,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+        "Frost Garden" -> {
+            // Raised beveled ice dais
+            drawOval(Color(0xFF0A1D33).copy(alpha = 0.45f), Offset(cx - 9.8f * su, cy - 6.6f * suz + 3f * ps), Size(19.6f * su, 14.2f * suz))
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFE0F2FE).copy(alpha = 0.32f), Color(0xFF38BDF8).copy(alpha = 0.22f)),
+                    center = Offset(cx - 2f * su, cy - 1.5f * suz),
+                    radius = 12f * su,
+                ),
+                topLeft = Offset(cx - 9.5f * su, cy - 7f * suz),
+                size = Size(19f * su, 14f * suz),
+            )
+            drawOval(Color(0xFFBAE6FD).copy(alpha = 0.34f), Offset(cx - 9.5f * su, cy - 7f * suz), Size(19f * su, 14f * suz), style = Stroke(1.8f * ps))
+            for (k in 0 until 6) {
+                val a = k * (PI.toFloat() / 3f)
+                drawLine(
+                    Color(0xFFBAE6FD).copy(alpha = 0.28f),
+                    Offset(cx, cy),
+                    Offset(cx + cos(a) * 15f * su, cy + sin(a) * 15f * suz),
+                    strokeWidth = 1.8f * ps,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+        "Neon Arcade" -> {
+            drawRect(Color(0xFFC084FC).copy(alpha = 0.22f), Offset(cx - 10.5f * su, cy - 10.5f * suz), Size(21f * su, 21f * suz), style = Stroke(2.0f * ps))
+            drawRect(Color(0xFF2CE8F5).copy(alpha = 0.22f), Offset(cx - 5.8f * su, cy - 5.8f * suz), Size(11.6f * su, 11.6f * suz), style = Stroke(1.8f * ps))
+            drawLine(Color(0xFFC084FC).copy(alpha = 0.16f), Offset(cx - 14f * su, cy - 14f * suz), Offset(cx + 14f * su, cy + 14f * suz), 1.4f * ps)
+            drawLine(Color(0xFF2CE8F5).copy(alpha = 0.16f), Offset(cx + 14f * su, cy - 14f * suz), Offset(cx - 14f * su, cy + 14f * suz), 1.4f * ps)
+        }
+        "Mossy Ruins" -> {
+            drawOval(Color(0xFF0A1F17).copy(alpha = 0.35f), Offset(cx - 11.4f * su, cy - 11.0f * suz + 2.5f * ps), Size(22.8f * su, 22.8f * suz))
+            drawOval(Color(0xFF4ADE80).copy(alpha = 0.18f), Offset(cx - 11f * su, cy - 11f * suz), Size(22f * su, 22f * suz), style = Stroke(2.4f * ps))
+            drawOval(Color(0xFF4ADE80).copy(alpha = 0.14f), Offset(cx - 6f * su, cy - 6f * suz), Size(12f * su, 12f * suz))
+            for (k in 0 until 4) {
+                val a = k * (PI.toFloat() / 2f) + 0.78f
+                val sxp = cx + cos(a) * 13f * su
+                val syp = cy + sin(a) * 13f * suz
+                drawOval(Color(0xFF06150E).copy(alpha = 0.4f), Offset(sxp - 1.5f * su, syp - 0.8f * suz + 2f * ps), Size(3f * su, 2f * suz))
+                drawCircle(Color(0xFF4ADE80).copy(alpha = 0.32f), radius = 1.4f * su, center = Offset(sxp, syp))
+            }
+        }
+        "Desert Oasis" -> {
+            // Sunken turquoise water pool with shadowed inner stone rim
+            drawOval(Color(0xFF2E2212).copy(alpha = 0.65f), Offset(cx - 8.8f * su, cy - 6.5f * suz), Size(17.6f * su, 13f * suz))
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF38BDF8).copy(alpha = 0.46f), Color(0xFF0284C7).copy(alpha = 0.42f)),
+                    center = Offset(cx, cy + 0.5f * suz),
+                    radius = 9f * su,
+                ),
+                topLeft = Offset(cx - 8f * su, cy - 5.6f * suz),
+                size = Size(16f * su, 11.2f * suz),
+            )
+            drawArc(Color(0xFF0C4A6E).copy(alpha = 0.55f), 185f, 170f, false, Offset(cx - 8.2f * su, cy - 5.8f * suz), Size(16.4f * su, 11.6f * suz), style = Stroke(2.0f * ps))
+            drawOval(Color(0xFFFAC740).copy(alpha = 0.20f), Offset(cx - 13.5f * su, cy - 10.5f * suz), Size(27f * su, 21f * suz), style = Stroke(1.8f * ps))
+        }
+        "Crystal Cavern" -> {
+            drawOval(Color(0xFFE879F9).copy(alpha = 0.18f), Offset(cx - 9f * su, cy - 9f * suz), Size(18f * su, 18f * suz))
+            for (k in 0 until 4) {
+                val a = k * (PI.toFloat() / 2f)
+                val sxp = cx + cos(a) * 13f * su
+                val syp = cy + sin(a) * 13f * suz
+                val bob = sin(worldTime * 2.2f + k) * su * 0.24f
+                drawOval(Color(0xFF09071A).copy(alpha = 0.36f), Offset(sxp - 1.1f * su, syp + 0.4f * suz), Size(2.2f * su, 0.9f * suz))
+                drawPath(Path().apply { moveTo(sxp, syp - 2.6f * su + bob); lineTo(sxp, syp + 1.2f * su + bob); lineTo(sxp - 1.2f * su, syp - 0.7f * su + bob); close() }, Color(0xFFF5D0FE).copy(alpha = 0.42f))
+                drawPath(Path().apply { moveTo(sxp, syp - 2.6f * su + bob); lineTo(sxp + 1.2f * su, syp - 0.7f * su + bob); lineTo(sxp, syp + 1.2f * su + bob); close() }, Color(0xFFE879F9).copy(alpha = 0.36f))
+            }
+        }
+        "North Citadel" -> {
+            drawOval(WarmBrass.copy(alpha = 0.22f), Offset(cx - 11f * su, cy - 11f * suz), Size(22f * su, 22f * suz), style = Stroke(2.4f * ps))
+            drawOval(WarmBrass.copy(alpha = 0.12f), Offset(cx - 6f * su, cy - 6f * suz), Size(12f * su, 12f * suz))
+            drawLine(WarmBrass.copy(alpha = 0.18f), Offset(cx - 14.5f * su, cy), Offset(cx + 14.5f * su, cy), 1.6f * ps)
+            drawLine(WarmBrass.copy(alpha = 0.18f), Offset(cx, cy - 14.5f * suz), Offset(cx, cy + 14.5f * suz), 1.6f * ps)
+        }
+        "Void Rift" -> {
+            val rot = worldTime * 0.65f
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF04020B).copy(alpha = 0.78f), Color(0xFF3B0764).copy(alpha = 0.42f), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = 11f * su,
+                ),
+                topLeft = Offset(cx - 10.5f * su, cy - 10.5f * suz),
+                size = Size(21f * su, 21f * suz),
+            )
+            for (k in 0 until 4) {
+                val a = rot + k * (PI.toFloat() / 2f)
+                val ox = cx + cos(a) * 11f * su
+                val oy = cy + sin(a) * 11f * suz
+                drawOval(Color(0xFF05020E).copy(alpha = 0.4f), Offset(ox - 0.9f * su, oy + 0.5f * suz), Size(1.8f * su, 0.7f * suz))
+                drawCircle(Color(0xFFD8B4FE).copy(alpha = 0.36f), radius = 1.0f * su, center = Offset(ox, oy - 0.5f * su))
+            }
+        }
+        "Solar Dunes" -> {
+            drawOval(Color(0xFFFBBF24).copy(alpha = 0.20f), Offset(cx - 12.5f * su, cy - 9.5f * suz), Size(25f * su, 19f * suz), style = Stroke(2.0f * ps))
+            drawOval(Color(0xFFFDE047).copy(alpha = 0.14f), Offset(cx - 6.2f * su, cy - 6.2f * suz), Size(12.4f * su, 12.4f * suz))
+        }
+        "Emerald Sanctum" -> {
+            drawOval(Color(0xFF34D399).copy(alpha = 0.20f), Offset(cx - 11.5f * su, cy - 11.5f * suz), Size(23f * su, 23f * suz), style = Stroke(2.0f * ps))
+            drawOval(Color(0xFF10B981).copy(alpha = 0.14f), Offset(cx - 6f * su, cy - 6f * suz), Size(12f * su, 12f * suz))
+        }
+        "Starlight Spire" -> {
+            val pulse = 0.72f + 0.28f * sin(worldTime * 2.2f)
+            drawOval(Color(0xFF60A5FA).copy(alpha = 0.20f * pulse), Offset(cx - 10.5f * su, cy - 10.5f * suz), Size(21f * su, 21f * suz), style = Stroke(2.0f * ps))
+            for (k in 0 until 6) {
+                val a = worldTime * 0.28f + k * (PI.toFloat() / 3f)
+                val ox = cx + cos(a) * 11.5f * su
+                val oy = cy + sin(a) * 11.5f * suz
+                drawCircle(Color(0xFFBAE6FD).copy(alpha = 0.34f * pulse), radius = 0.8f * su, center = Offset(ox, oy - 0.6f * su))
+            }
+        }
+        else -> {
+            drawOval(border.copy(alpha = 0.16f), Offset(cx - 9f * su, cy - 9f * suz), Size(18f * su, 18f * suz), style = Stroke(2.0f * ps))
+            drawOval(border.copy(alpha = 0.10f), Offset(cx - 5f * su, cy - 5f * suz), Size(10f * su, 10f * suz))
+        }
+    }
+}

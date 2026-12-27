@@ -58,12 +58,15 @@ internal fun DrawScope.drawHero(
     val drawX = cx + atkLungeX
     val drawY = cy - u * 0.40f - jumpOffset - runHop - slamLift + idleBreath + atkLungeY
 
-    // 2.5D ground contact shadow (shrinks slightly during jump/slam)
-    val shadowScale = (1f - (engine.jumpY + slam * 0.5f) * 0.16f).coerceIn(0.45f, 1f)
+    // 2.5D directional SE ground contact shadow (shrinks & offsets gently with jump/slam elevation)
+    val elev = (engine.jumpY + slam * 0.5f).coerceAtLeast(0f)
+    val shadowScale = (1f - elev * 0.18f).coerceIn(0.45f, 1f)
+    val shadowShiftX = u * (0.08f + elev * 0.14f)
+    val shadowShiftY = u * (0.06f + elev * 0.08f)
     drawOval(
-        color = Color.Black.copy(alpha = 0.42f * shadowScale),
-        topLeft = Offset(cx - u * 0.80f * shadowScale, cy - u * 0.06f),
-        size = Size(u * 1.60f * shadowScale, u * 0.44f * shadowScale),
+        color = Color(0xFF060A1B).copy(alpha = 0.42f * shadowScale),
+        topLeft = Offset(cx - u * 0.80f * shadowScale + shadowShiftX, cy - u * 0.06f + shadowShiftY),
+        size = Size(u * 1.64f * shadowScale, u * 0.44f * shadowScale),
     )
 
     if (engine.frenzyTimer > 0f) {
@@ -425,12 +428,19 @@ internal fun DrawScope.drawWeaponTether(
     wx: Float,
     wy: Float,
     colorHex: Long,
+    u: Float = 26f,
 ) {
+    val c = Color(colorHex)
+    val ps = (u / 26f).coerceIn(0.85f, 2.2f)
     drawLine(
-        color = Color(colorHex).copy(alpha = 0.30f),
+        brush = Brush.linearGradient(
+            colors = listOf(c.copy(alpha = 0.08f), c.copy(alpha = 0.28f)),
+            start = Offset(hx, hy),
+            end = Offset(wx, wy),
+        ),
         start = Offset(hx, hy),
         end = Offset(wx, wy),
-        strokeWidth = 2.4f,
+        strokeWidth = 2.0f * ps,
         cap = StrokeCap.Round,
     )
 }
@@ -607,26 +617,29 @@ internal fun DrawScope.drawEnemyEntity(
     val dark = if (e.flash > 0f) Color(0xFFE2E8F0) else base.shade(0.62f)
     val light = if (e.flash > 0f) Color.White else base.tint(0.35f)
 
-    // Elite danger aura ring + orbiting runic nodes on ground
+    // Elite danger aura ring + back-half of 3D orbiting runic nodes
     if (e.isElite && !e.isBoss) {
         val eliteCol = e.eliteTrait?.colorHex?.let { Color(it) } ?: Color(0xFFFF4D6D)
-        val pulse = 1.0f + sin(worldTime * 7f + e.id) * 0.08f
+        val pulse = 1.0f + sin(worldTime * 5.5f + e.id) * 0.06f
+        val ps = (u / 26f).coerceIn(0.85f, 2.2f)
         drawOval(
-            color = eliteCol.copy(alpha = 0.22f),
+            color = eliteCol.copy(alpha = 0.16f),
             topLeft = Offset(drawSx - r * 1.32f * pulse, drawSy - r * 0.36f * pulse),
             size = Size(r * 2.64f * pulse, r * 0.72f * pulse),
         )
         drawOval(
-            color = eliteCol.copy(alpha = 0.88f),
+            color = eliteCol.copy(alpha = 0.78f),
             topLeft = Offset(drawSx - r * 1.22f * pulse, drawSy - r * 0.32f * pulse),
             size = Size(r * 2.44f * pulse, r * 0.64f * pulse),
-            style = Stroke(width = 3.4f),
+            style = Stroke(width = 2.6f * ps),
         )
         for (k in 0 until 3) {
-            val oa = worldTime * 3.4f + k * (2f * PI.toFloat() / 3f) + e.id
+            val oa = worldTime * 3.0f + k * (2f * PI.toFloat() / 3f) + e.id
+            if (sin(oa) >= 0f) continue
             val ox = drawSx + cos(oa) * r * 1.18f
-            val oy = drawSy + sin(oa) * r * 0.30f
-            drawCircle(eliteCol, radius = (r * 0.11f).coerceAtLeast(3.5f), center = Offset(ox, oy))
+            val oy = y + r * 0.10f + sin(oa) * r * 0.30f
+            drawCircle(eliteCol.shade(0.72f), radius = (r * 0.11f).coerceAtLeast(3.0f * ps), center = Offset(ox, oy))
+            drawCircle(Ink, radius = (r * 0.11f).coerceAtLeast(3.0f * ps), center = Offset(ox, oy), style = Stroke(1.0f * ps))
         }
     }
 
@@ -641,11 +654,12 @@ internal fun DrawScope.drawEnemyEntity(
         )
     }
 
-    // Foreshortened 2.5D ground contact shadow
+    // Foreshortened directional SE 2.5D ground contact shadow
+    val hopShrink = (1f - moveHop / (u * 0.9f)).coerceIn(0.72f, 1f)
     drawOval(
-        color = Color.Black.copy(alpha = 0.36f),
-        topLeft = Offset(drawSx - r * 0.94f, drawSy - r * 0.15f),
-        size = Size(r * 1.88f, r * 0.46f),
+        color = Color(0xFF060A1B).copy(alpha = 0.36f * hopShrink),
+        topLeft = Offset(drawSx - r * 0.94f * hopShrink + r * 0.14f, drawSy - r * 0.14f + r * 0.06f),
+        size = Size(r * 1.92f * hopShrink, r * 0.48f * hopShrink),
     )
 
     // Dynamic lean & squash-stretch for running and attacking
@@ -659,6 +673,20 @@ internal fun DrawScope.drawEnemyEntity(
         scale(stretchX, stretchY, Offset(drawSx, y))
     }) {
         drawDetailedMobBody(e, drawSx, drawSy, y, r, base, dark, light, worldTime)
+    }
+
+    // Front-half of 3D orbiting elite runic nodes (passing cleanly IN FRONT of enemy!)
+    if (e.isElite && !e.isBoss) {
+        val eliteCol = e.eliteTrait?.colorHex?.let { Color(it) } ?: Color(0xFFFF4D6D)
+        val ps = (u / 26f).coerceIn(0.85f, 2.2f)
+        for (k in 0 until 3) {
+            val oa = worldTime * 3.0f + k * (2f * PI.toFloat() / 3f) + e.id
+            if (sin(oa) < 0f) continue
+            val ox = drawSx + cos(oa) * r * 1.18f
+            val oy = y + r * 0.10f + sin(oa) * r * 0.30f
+            drawCircle(eliteCol.tint(0.28f), radius = (r * 0.125f).coerceAtLeast(3.4f * ps), center = Offset(ox, oy))
+            drawCircle(Ink, radius = (r * 0.125f).coerceAtLeast(3.4f * ps), center = Offset(ox, oy), style = Stroke(1.1f * ps))
+        }
     }
 
     // Attack strike / cast flash arc in front of mob
@@ -722,17 +750,41 @@ internal fun DrawScope.drawEnemyEntity(
     }
 
     if (!e.isBoss && ((e.hp < e.maxHp && e.maxHp >= 35f) || e.isElite || e.isGoblin)) {
+        val ps = (u / 26f).coerceIn(0.85f, 2.2f)
         val bw = r * 1.95f
-        val bh = if (e.isElite || e.isGoblin) 7f else 5.2f
+        val bh = (if (e.isElite || e.isGoblin) 5.8f else 4.2f) * ps
         val bx = drawSx - bw / 2f
-        val by = y - r - if (e.isElite) 22f else 12f
-        val ratio = (e.hp / e.maxHp).coerceIn(0f, 1f)
-        drawRoundRect(Color(0xFF0A0D1C).copy(alpha = 0.85f), Offset(bx - 1.5f, by - 1.5f), Size(bw + 3f, bh + 3f), CornerRadius(4f))
-        val barColor = when {
-            e.isGoblin -> Color(0xFFFFD43B)
-            e.isElite -> e.eliteTrait?.colorHex?.let { Color(it) } ?: Color(0xFFFFB830)
-            else -> Color(0xFFFF4D6D)
+        val by = if (e.isElite) {
+            y - r * 1.48f - bh - 4f * ps
+        } else {
+            y - r - bh - 6f * ps
         }
-        drawRoundRect(barColor, Offset(bx, by), Size(bw * ratio, bh), CornerRadius(3f))
+        val ratio = (e.hp / e.maxHp).coerceIn(0f, 1f)
+        drawRoundRect(
+            Color(0xFF0A0F24).copy(alpha = 0.86f),
+            Offset(bx - 1.5f * ps, by - 1.5f * ps),
+            Size(bw + 3f * ps, bh + 3f * ps),
+            CornerRadius(bh * 0.65f),
+        )
+        val barColor = when {
+            e.isGoblin -> Color(0xFFFACC15)
+            e.isElite -> e.eliteTrait?.colorHex?.let { Color(it) } ?: Color(0xFFFBBF24)
+            else -> Color(0xFFF43F5E)
+        }
+        if (ratio > 0.01f) {
+            drawRoundRect(
+                barColor,
+                Offset(bx, by),
+                Size(bw * ratio, bh),
+                CornerRadius(bh * 0.5f),
+            )
+            // Soft top sheen for crisp, soothing readability
+            drawRoundRect(
+                Color.White.copy(alpha = 0.28f),
+                Offset(bx, by),
+                Size(bw * ratio, bh * 0.42f),
+                CornerRadius(bh * 0.5f),
+            )
+        }
     }
 }

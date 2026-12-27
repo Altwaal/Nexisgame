@@ -3,15 +3,15 @@ package com.example.audio
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledExecutorService
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
 /**
- * Procedural retro-arcade SFX & ambient chiptune arpeggio synthesizer using AudioTrack.
+ * Procedural retro-arcade SFX & multi-track chiptune music engine using AudioTrack.
  */
 class SoundEngine {
     enum class Sfx {
@@ -39,12 +39,23 @@ class SoundEngine {
     @Volatile var musicEnabled: Boolean = true
     @Volatile var isPlayingMusic: Boolean = false
     @Volatile var isBossWave: Boolean = false
+    @Volatile var isShopMode: Boolean = false
+    @Volatile var currentTrackName: String = MusicTracks.battleTracks.first().name
+        private set
 
     private val sampleRate = 22050
     private val executor = Executors.newFixedThreadPool(3)
-    private val musicExec: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
-    private val arpNotes = doubleArrayOf(261.63, 329.63, 392.0, 523.25, 392.0, 329.63, 293.66, 349.23)
-    private var beatIdx = 0
+    private val released = AtomicBoolean(false)
+
+    // Music rotation state
+    @Volatile private var battleTrackIdx = 0
+    @Volatile private var activeTrack: MusicTracks.Track = MusicTracks.battleTracks.first()
+    @Volatile private var stepIdx = 0
+    @Volatile private var loopsPlayed = 0
+    @Volatile private var forceOverrideTrack = false
+    private val loopsBeforeRotate = 7 // ~26-30s per song before smoothly rotating
+
+    private val stepCache = ConcurrentHashMap<String, List<ShortArray>>()
 
     private val lastPlayedMs = HashMap<Sfx, Long>()
     private val minCooldownMs = mapOf(
@@ -62,23 +73,163 @@ class SoundEngine {
         Sfx.entries.associateWith { synthesize(it) }
     }
 
-    private val arpPcmCache: Map<Int, ShortArray> by lazy {
-        val out = HashMap<Int, ShortArray>()
-        arpNotes.indices.forEach { idx ->
-            out[idx] = synthNote(arpNotes[idx], 0.16f)
-            out[idx + 100] = synthNote(arpNotes[idx] * 0.75, 0.16f)
-        }
-        out
+    private val musicThread = Thread({
+        runMusicLoop()
+    }, "nexi-music-stream").apply {
+        isDaemon = true
+        start()
     }
 
-    init {
-        musicExec.scheduleAtFixedRate({
-            if (enabled && musicEnabled && isPlayingMusic) {
-                val key = (beatIdx % arpNotes.size) + if (isBossWave) 100 else 0
-                beatIdx++
-                playRaw(arpPcmCache[key] ?: return@scheduleAtFixedRate, 0.16f)
+    fun onWaveStarted(waveNum: Int) {
+        isShopMode = false
+        isBossWave = waveNum % 5 == 0
+        forceOverrideTrack = false
+        loopsPlayed = 0
+        stepIdx = 0
+        if (isBossWave) {
+            activeTrack = MusicTracks.bossTrack
+        } else {
+            val tracks = MusicTracks.battleTracks
+            // Advance to a different track on every new wave
+            battleTrackIdx = (battleTrackIdx + 1) % tracks.size
+            activeTrack = tracks[battleTrackIdx]
+        }
+        currentTrackName = activeTrack.name
+    }
+
+    fun skipToNextTrack(): String {
+        val playlist = MusicTracks.battleTracks + MusicTracks.bossTrack
+        val curIdx = playlist.indexOfFirst { it.id == activeTrack.id }
+        val nextIdx = (curIdx + 1) % playlist.size
+        activeTrack = playlist[nextIdx]
+        if (nextIdx < MusicTracks.battleTracks.size) {
+            battleTrackIdx = nextIdx
+        }
+        forceOverrideTrack = true
+        stepIdx = 0
+        loopsPlayed = 0
+        currentTrackName = activeTrack.name
+        return currentTrackName
+    }
+
+    private fun desiredTrack(): MusicTracks.Track {
+        return when {
+            isShopMode -> MusicTracks.shopTrack
+            forceOverrideTrack -> activeTrack
+            isBossWave -> MusicTracks.bossTrack
+            else -> activeTrack
+        }
+    }
+
+    private fun getRenderedSteps(track: MusicTracks.Track): List<ShortArray> {
+        return stepCache.getOrPut(track.id) {
+            List(32) { step ->
+                MusicTracks.renderStep(track, step, sampleRate, noiseSeed = track.id.hashCode())
             }
-        }, 300, 260, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    private fun runMusicLoop() {
+        val minBuf = AudioTrack.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        ).coerceAtLeast(4096)
+
+        var track: AudioTrack? = null
+        var lastPlayingTrackId = ""
+        var wasPlaying = false
+
+        try {
+            while (!released.get()) {
+                val shouldPlay = enabled && musicEnabled && isPlayingMusic
+                if (!shouldPlay) {
+                    if (wasPlaying) {
+                        runCatching {
+                            track?.pause()
+                            track?.flush()
+                        }
+                        wasPlaying = false
+                    }
+                    try {
+                        Thread.sleep(90L)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                    continue
+                }
+
+                if (track == null) {
+                    track = runCatching {
+                        AudioTrack.Builder()
+                            .setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_GAME)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                    .build()
+                            )
+                            .setAudioFormat(
+                                AudioFormat.Builder()
+                                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                    .setSampleRate(sampleRate)
+                                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                    .build()
+                            )
+                            .setBufferSizeInBytes(minBuf * 2)
+                            .setTransferMode(AudioTrack.MODE_STREAM)
+                            .build()
+                    }.getOrNull()
+                    if (track == null) {
+                        try { Thread.sleep(250L) } catch (_: InterruptedException) { break }
+                        continue
+                    }
+                }
+
+                val target = desiredTrack()
+                if (target.id != lastPlayingTrackId) {
+                    lastPlayingTrackId = target.id
+                    currentTrackName = target.name
+                    stepIdx = 0
+                    loopsPlayed = 0
+                }
+
+                val vol = if (target.isShop) 0.25f else if (target.isBoss) 0.36f else 0.34f
+                runCatching { track.setVolume(vol) }
+
+                if (!wasPlaying) {
+                    runCatching { track.play() }
+                    wasPlaying = true
+                }
+
+                val steps = getRenderedSteps(target)
+                val pcm = steps[stepIdx % steps.size]
+                val written = runCatching { track.write(pcm, 0, pcm.size) }.getOrDefault(-1)
+                if (written < 0) {
+                    try { Thread.sleep(100L) } catch (_: InterruptedException) { break }
+                    continue
+                }
+
+                stepIdx++
+                if (stepIdx >= steps.size) {
+                    stepIdx = 0
+                    loopsPlayed++
+                    // Auto-rotate battle music so the player hears fresh tracks throughout long waves
+                    if (!isShopMode && !isBossWave && loopsPlayed >= loopsBeforeRotate) {
+                        loopsPlayed = 0
+                        forceOverrideTrack = false
+                        val list = MusicTracks.battleTracks
+                        battleTrackIdx = (battleTrackIdx + 1) % list.size
+                        activeTrack = list[battleTrackIdx]
+                        currentTrackName = activeTrack.name
+                    }
+                }
+            }
+        } finally {
+            runCatching {
+                track?.stop()
+                track?.release()
+            }
+        }
     }
 
     fun play(sfx: Sfx, volume: Float = 0.55f) {
@@ -129,23 +280,9 @@ class SoundEngine {
     }
 
     fun release() {
-        musicExec.shutdownNow()
+        released.set(true)
+        musicThread.interrupt()
         executor.shutdownNow()
-    }
-
-    private fun synthNote(freq: Double, duration: Float): ShortArray {
-        val count = (sampleRate * duration).toInt()
-        val out = ShortArray(count)
-        var phase = 0.0
-        for (i in 0 until count) {
-            val p = i.toFloat() / count
-            phase += 2.0 * PI * freq / sampleRate
-            // Soft triangle wave
-            val tri = (2.0 / PI) * kotlin.math.asin(sin(phase))
-            val env = exp(-p * 3.8)
-            out[i] = (tri * env * Short.MAX_VALUE * 0.4).toInt().toShort()
-        }
-        return out
     }
 
     private fun synthesize(sfx: Sfx): ShortArray {

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,6 +83,7 @@ fun GameHud(
     onPause: () -> Unit,
     onToggleSound: () -> Unit,
     onToggleMusic: () -> Unit,
+    onNextTrack: () -> Unit,
     onDash: () -> Unit,
     onSlam: () -> Unit,
 ) {
@@ -180,6 +182,7 @@ fun GameHud(
                         HudActionIcons(
                             hud = hud,
                             onToggleMusic = onToggleMusic,
+                            onNextTrack = onNextTrack,
                             onToggleSound = onToggleSound,
                             onPause = onPause,
                         )
@@ -203,6 +206,7 @@ fun GameHud(
                     HudActionIcons(
                         hud = hud,
                         onToggleMusic = onToggleMusic,
+                        onNextTrack = onNextTrack,
                         onToggleSound = onToggleSound,
                         onPause = onPause,
                     )
@@ -587,12 +591,14 @@ private fun BiomeBannerChip(hud: HudSnapshot) {
 
 @Composable
 private fun StatBadgesRow(hud: HudSnapshot) {
+    val urgent = hud.waveTimeRemaining <= 12f && hud.enemiesLeft > 0
     Row(
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StatBadge(icon = Icons.Rounded.MonetizationOn, value = "${hud.gold}", tint = AmberGold)
         StatBadge(value = "KO ${hud.kills}", tint = CreamParchment)
+        StatBadge(value = "LEFT ${hud.enemiesLeft}", tint = if (urgent) ChiliRed else NexiCyan)
         if (hud.maxShield > 0) {
             StatBadge(icon = Icons.Rounded.Shield, value = "${hud.shield}/${hud.maxShield}", tint = NexiCyan)
         }
@@ -623,10 +629,28 @@ private fun ActiveBuffsRow(hud: HudSnapshot) {
 private fun HudActionIcons(
     hud: HudSnapshot,
     onToggleMusic: () -> Unit,
+    onNextTrack: () -> Unit,
     onToggleSound: () -> Unit,
     onPause: () -> Unit,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (hud.musicEnabled) {
+            IconButton(
+                onClick = onNextTrack,
+                modifier = Modifier
+                    .testTag("hud_next_track_button")
+                    .clip(CircleShape)
+                    .background(SurfacePlum.copy(alpha = 0.86f))
+                    .border(1.5.dp, InkDark, CircleShape),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = "Next Music Track",
+                    tint = NexiCyan,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
         IconButton(
             onClick = onToggleMusic,
             modifier = Modifier

@@ -15,13 +15,14 @@ private fun GameEngine.pickRingSpawnPos(minDist: Float, maxDist: Float, radius: 
     var x = playerX
     var z = playerZ
     var tries = 0
+    val half = PlaygroundWorld.currentArenaHalf(wave)
     do {
         val a = rng.nextFloat() * 2f * PI.toFloat()
         val d = minDist + rng.nextFloat() * (maxDist - minDist)
-        x = (playerX + cos(a) * d).coerceIn(-PlaygroundWorld.ARENA_HALF + 2.5f, PlaygroundWorld.ARENA_HALF - 2.5f)
-        z = (playerZ + sin(a) * d).coerceIn(-PlaygroundWorld.ARENA_HALF + 2.5f, PlaygroundWorld.ARENA_HALF - 2.5f)
+        x = (playerX + cos(a) * d).coerceIn(-half + 2.5f, half - 2.5f)
+        z = (playerZ + sin(a) * d).coerceIn(-half + 2.5f, half - 2.5f)
         tries++
-    } while (PlaygroundWorld.hitsWall(x, z, radius) && tries < 24)
+    } while (PlaygroundWorld.hitsWall(x, z, radius, wave) && tries < 28)
     return x to z
 }
 
@@ -222,7 +223,7 @@ fun GameEngine.updateWeapons(dt: Float) {
             playerFacing
         }
         if (w.timer <= 0f) {
-            w.timer = (w.type.cd * w.rarity.cooldownMult / atkSpd).coerceAtLeast(0.07f)
+            w.timer = (w.type.cd * w.rarity.cooldownMult / atkSpd).coerceAtLeast(0.12f)
             fireWeapon(w)
             w.swingProgress = 1f
         }
@@ -407,6 +408,7 @@ fun GameEngine.hitEnemy(e: Enemy, dmg: Float, kb: Float, ang: Float) {
     var finalDmg = if (isCrit) dmg * stats.critDmg else dmg
     if (e.def.armored) finalDmg *= 0.72f
     if (e.eliteTrait == EliteTrait.IRONCLAD) finalDmg *= 0.82f
+    if (e.isElite && hasRelic("blood_fang")) finalDmg *= 1.10f
     e.hp -= finalDmg
     e.flash = 0.13f
 
@@ -420,7 +422,8 @@ fun GameEngine.hitEnemy(e: Enemy, dmg: Float, kb: Float, ang: Float) {
     e.vz += cos(ang) * kb * kbScale
 
     if (stats.lifeSteal > 0f) {
-        playerHp = min(stats.maxHp, playerHp + finalDmg * stats.lifeSteal)
+        val healAmt = (finalDmg * stats.lifeSteal).coerceAtMost(stats.maxHp * 0.015f)
+        playerHp = min(stats.maxHp, playerHp + healAmt)
     }
 
     if (e.isGoblin && e.hp > 0f) {
@@ -437,6 +440,18 @@ fun GameEngine.hitEnemy(e: Enemy, dmg: Float, kb: Float, ang: Float) {
         soundEngine.play(SoundEngine.Sfx.BONK, 0.48f)
     }
     if (e.hp <= 0f) killEnemy(e)
+    // Mirror Prism relic: 15% chance on hit to chain lightning to a nearby foe (throttled)
+    if (hasRelic("mirror_prism") && prismRelicCd <= 0f && rng.nextFloat() < 0.15f) {
+        val chainTarget = enemies.firstOrNull {
+            !it.dead && it !== e && hypot(it.x - e.x, it.z - e.z) <= 8.5f
+        }
+        if (chainTarget != null) {
+            prismRelicCd = 0.45f
+            bolts.add(LightningBolt(e.x, e.z, chainTarget.x, chainTarget.z, 0xFFE879F9L, 0.26f, 0.26f))
+            hitEnemy(chainTarget, dmg * 0.55f, 4f, atan2(chainTarget.x - e.x, chainTarget.z - e.z))
+            soundEngine.play(SoundEngine.Sfx.ZAP, 0.35f)
+        }
+    }
 }
 
 private fun GameEngine.killEnemy(e: Enemy) {
@@ -453,41 +468,53 @@ private fun GameEngine.killEnemy(e: Enemy) {
     if (e.isElite && !e.isBoss) {
         rings.add(ShockRing(e.x, e.z, e.def.radius * 3.2f, burstColor, 0.34f, 0.34f))
     }
-    val rewardScale = if (e.isElite) 2 else 1
-    gems.add(Gem(e.x, e.z, GemKind.XP, e.def.xp * rewardScale, bobPhase = rng.nextFloat() * 6.28f))
-    if (e.isGoblin || e.isElite || rng.nextFloat() < 0.52f + stats.luck) {
-        gems.add(Gem(e.x + rng.nextFloat() - 0.5f, e.z + rng.nextFloat() - 0.5f, GemKind.GOLD, e.def.gold * rewardScale, bobPhase = rng.nextFloat() * 6.28f))
+    val rewardScale = if (e.isElite) 1.5f else 1f
+    gems.add(Gem(e.x, e.z, GemKind.XP, (e.def.xp * rewardScale).toInt(), bobPhase = rng.nextFloat() * 6.28f))
+    if (e.isGoblin || e.isElite || rng.nextFloat() < 0.42f + stats.luck * 0.45f) {
+        gems.add(Gem(e.x + rng.nextFloat() - 0.5f, e.z + rng.nextFloat() - 0.5f, GemKind.GOLD, (e.def.gold * rewardScale).toInt(), bobPhase = rng.nextFloat() * 6.28f))
     }
     if (e.isGoblin) {
         tryUnlockTrophy("goblin")
-        repeat(5) {
-            gems.add(Gem(e.x + rng.nextFloat() * 2.2f - 1.1f, e.z + rng.nextFloat() * 2.2f - 1.1f, GemKind.GOLD, 8 + wave))
+        repeat(4) {
+            gems.add(Gem(e.x + rng.nextFloat() * 2.2f - 1.1f, e.z + rng.nextFloat() * 2.2f - 1.1f, GemKind.GOLD, 6 + wave))
         }
         pickups.add(WorldPickup(e.x, e.z, listOf(PickupKind.FRENZY, PickupKind.FREEZE, PickupKind.GIANT).random(rng)))
         showToast("GOBLIN JACKPOT!")
-    } else if (e.isElite && rng.nextFloat() < (if (hasRelic("golden_crown")) 0.65f else 0.45f)) {
+    } else if (e.isElite && rng.nextFloat() < (if (hasRelic("golden_crown")) 0.015f else 0.01f)) {
         pickups.add(WorldPickup(e.x, e.z, randomPowerPickupKind()))
     }
-    if (e.isElite && !e.isBoss && rng.nextFloat() < (if (hasRelic("golden_crown")) 0.34f else 0.22f)) {
+    if (e.isElite && !e.isBoss && rng.nextFloat() < (if (hasRelic("golden_crown")) 0.20f else 0.12f)) {
         pickups.add(WorldPickup(e.x + 0.8f, e.z, PickupKind.RELIC))
     }
     if (e.isBoss) {
         tryUnlockTrophy("wave5")
         pickups.add(WorldPickup(e.x, e.z, PickupKind.HEAL))
         pickups.add(WorldPickup(e.x + 1.4f, e.z, PickupKind.RELIC))
-        repeat(5) {
-            gems.add(Gem(e.x + rng.nextFloat() * 2.4f - 1.2f, e.z + rng.nextFloat() * 2.4f - 1.2f, GemKind.GOLD, 12))
+        repeat(4) {
+            gems.add(Gem(e.x + rng.nextFloat() * 2.4f - 1.2f, e.z + rng.nextFloat() * 2.4f - 1.2f, GemKind.GOLD, 10))
         }
         shakeMag = 0.6f
         showToast("${e.def.name} defeated!")
     }
     if (hasRelic("chalice")) {
         chaliceKillCounter++
-        if (chaliceKillCounter >= 10) {
+        if (chaliceKillCounter >= 12) {
             chaliceKillCounter = 0
-            val heal = stats.maxHp * 0.06f
+            val heal = stats.maxHp * 0.04f
             playerHp = min(stats.maxHp, playerHp + heal)
             addText(playerX, 2.2f, playerZ, "+${heal.toInt()} HP", 0xFFFF4D6DL, 15f)
+        }
+    }
+    if (hasRelic("venom_vial") && venomRelicCd <= 0f) {
+        venomRelicCd = 0.60f
+        val vr = 3.6f * effectiveAoe()
+        val vdmg = (10f + wave * 3.5f) * effectiveDmgMult()
+        rings.add(ShockRing(e.x, e.z, vr, 0xFF84CC16L, 0.40f, 0.40f))
+        spawnParticles(e.x, 0.6f, e.z, 0xFF84CC16L, 8)
+        for (other in enemies.toList()) {
+            if (!other.dead && other !== e && hypot(other.x - e.x, other.z - e.z) <= vr + other.def.radius) {
+                hitEnemy(other, vdmg, 3f, atan2(other.x - e.x, other.z - e.z))
+            }
         }
     }
     if (kills == 1) tryUnlockTrophy("first")
@@ -495,19 +522,21 @@ private fun GameEngine.killEnemy(e: Enemy) {
 }
 
 fun GameEngine.updateRelics(dt: Float) {
+    if (venomRelicCd > 0f) venomRelicCd -= dt
+    if (prismRelicCd > 0f) prismRelicCd -= dt
     if (hasRelic("storm_heart")) {
         stormRelicTimer -= dt
         if (stormRelicTimer <= 0f) {
-            stormRelicTimer = 5.0f
-            val targets = enemies.filter { !it.dead && hypot(it.x - playerX, it.z - playerZ) < 16f }
+            stormRelicTimer = 6.5f
+            val targets = enemies.filter { !it.dead && hypot(it.x - playerX, it.z - playerZ) < 15f }
                 .sortedBy { hypot(it.x - playerX, it.z - playerZ) }
                 .take(3)
             if (targets.isNotEmpty()) {
-                val dmg = (24f + wave * 8f) * effectiveDmgMult()
+                val dmg = (16f + wave * 5f) * effectiveDmgMult()
                 var prevX = playerX
                 var prevZ = playerZ
                 for (t in targets) {
-                    hitEnemy(t, dmg, 6f, atan2(t.x - playerX, t.z - playerZ))
+                    hitEnemy(t, dmg, 5f, atan2(t.x - playerX, t.z - playerZ))
                     bolts.add(LightningBolt(prevX, prevZ, t.x, t.z, 0xFF38BDF8L, 0.28f, 0.28f))
                     prevX = t.x
                     prevZ = t.z
@@ -519,20 +548,55 @@ fun GameEngine.updateRelics(dt: Float) {
     if (hasRelic("meteor_totem")) {
         meteorRelicTimer -= dt
         if (meteorRelicTimer <= 0f) {
-            meteorRelicTimer = 6.0f
+            meteorRelicTimer = 8.0f
             val target = enemies.filter { !it.dead }.minByOrNull { hypot(it.x - playerX, it.z - playerZ) }
-            if (target != null && hypot(target.x - playerX, target.z - playerZ) < 24f) {
+            if (target != null && hypot(target.x - playerX, target.z - playerZ) < 22f) {
                 val mx = target.x
                 val mz = target.z
-                val rad = 5.2f * effectiveAoe()
-                val dmg = (48f + wave * 16f) * effectiveDmgMult()
+                val rad = 4.6f * effectiveAoe()
+                val dmg = (34f + wave * 11f) * effectiveDmgMult()
                 rings.add(ShockRing(mx, mz, rad, 0xFFFB923CL, 0.42f, 0.42f))
                 spawnParticles(mx, 1.4f, mz, 0xFFFF6B35L, 16)
                 shakeMag = max(shakeMag, 0.32f)
                 soundEngine.play(SoundEngine.Sfx.FIRE, 0.58f)
                 for (e in enemies.toList()) {
                     if (!e.dead && hypot(e.x - mx, e.z - mz) <= rad + e.def.radius) {
-                        hitEnemy(e, dmg, 14f, atan2(e.x - mx, e.z - mz))
+                        hitEnemy(e, dmg, 12f, atan2(e.x - mx, e.z - mz))
+                    }
+                }
+            }
+        }
+    }
+    if (hasRelic("gravity_well")) {
+        gravityRelicTimer -= dt
+        if (gravityRelicTimer <= 0f) {
+            gravityRelicTimer = 9.0f
+            val anchor = enemies.filter { !it.dead && hypot(it.x - playerX, it.z - playerZ) < 18f }
+                .minByOrNull { hypot(it.x - playerX, it.z - playerZ) }
+            if (anchor != null) {
+                val gx = anchor.x
+                val gz = anchor.z
+                val rad = 6.5f * effectiveAoe()
+                val dmg = (24f + wave * 7f) * effectiveDmgMult()
+                rings.add(ShockRing(gx, gz, rad, 0xFF8B5CF6L, 0.52f, 0.52f))
+                spawnParticles(gx, 1.0f, gz, 0xFFA78BFAL, 16)
+                shakeMag = max(shakeMag, 0.28f)
+                soundEngine.play(SoundEngine.Sfx.SHRINE, 0.55f)
+                for (e in enemies.toList()) {
+                    if (e.dead) continue
+                    val dist = hypot(e.x - gx, e.z - gz)
+                    if (dist <= rad + e.def.radius) {
+                        val pullAng = atan2(gx - e.x, gz - e.z)
+                        val pullScale = if (e.isBoss) 0.2f else 0.55f
+                        val pulled = PlaygroundWorld.resolveWalls(
+                            e.x + sin(pullAng) * dist * pullScale,
+                            e.z + cos(pullAng) * dist * pullScale,
+                            e.def.radius,
+                            wave,
+                        )
+                        e.x = pulled.first
+                        e.z = pulled.second
+                        hitEnemy(e, dmg, 0f, pullAng)
                     }
                 }
             }
@@ -554,6 +618,9 @@ fun GameEngine.damageCrate(c: Crate, dmg: Float) {
         }
         if (c.isChest) {
             pickups.add(WorldPickup(c.x, c.z, randomPowerPickupKind()))
+        }
+        if (hasRelic("golden_dice")) {
+            gems.add(Gem(c.x + rng.nextFloat() * 0.8f - 0.4f, c.z + rng.nextFloat() * 0.8f - 0.4f, GemKind.GOLD, 6 + wave))
         }
     }
 }
@@ -591,10 +658,10 @@ private fun GameEngine.damagePlayer(dmg: Float) {
     }
     // Thorns Carapace relic reflects damage back to close attackers
     if (hasRelic("thorns")) {
-        val refl = (dmg * 1.6f).coerceAtLeast(18f)
+        val refl = (dmg * 1.1f).coerceAtLeast(10f)
         enemies.toList().forEach { e ->
-            if (!e.dead && hypot(e.x - playerX, e.z - playerZ) <= 4.2f + e.def.radius) {
-                hitEnemy(e, refl, 10f, atan2(e.x - playerX, e.z - playerZ))
+            if (!e.dead && hypot(e.x - playerX, e.z - playerZ) <= 4.0f + e.def.radius) {
+                hitEnemy(e, refl, 9f, atan2(e.x - playerX, e.z - playerZ))
             }
         }
     }
@@ -602,15 +669,15 @@ private fun GameEngine.damagePlayer(dmg: Float) {
     if (playerHp <= 0f) {
         if (hasRelic("phoenix") && !phoenixUsed) {
             phoenixUsed = true
-            playerHp = stats.maxHp * 0.5f
-            hurtTimer = 2.0f
-            rings.add(ShockRing(playerX, playerZ, 8.5f, 0xFFFF6B35L, 0.55f, 0.55f))
+            playerHp = stats.maxHp * 0.35f
+            hurtTimer = 1.6f
+            rings.add(ShockRing(playerX, playerZ, 7.5f, 0xFFFF6B35L, 0.55f, 0.55f))
             spawnParticles(playerX, 1.2f, playerZ, 0xFFFFD43BL, 24)
             shakeMag = 0.65f
             soundEngine.play(SoundEngine.Sfx.MEGABONK, 0.8f)
             enemies.toList().forEach { e ->
-                if (!e.dead && hypot(e.x - playerX, e.z - playerZ) <= 8.5f + e.def.radius) {
-                    hitEnemy(e, (55f + wave * 12f) * effectiveDmgMult(), 22f, atan2(e.x - playerX, e.z - playerZ))
+                if (!e.dead && hypot(e.x - playerX, e.z - playerZ) <= 7.5f + e.def.radius) {
+                    hitEnemy(e, (35f + wave * 8f) * effectiveDmgMult(), 18f, atan2(e.x - playerX, e.z - playerZ))
                 }
             }
             showToast("PHOENIX REVIVE!")
@@ -682,7 +749,7 @@ fun GameEngine.updateEnemies(dt: Float) {
             e.moveRatio = 0f
             e.vx *= 0.84f
             e.vz *= 0.84f
-            val res = PlaygroundWorld.resolveWalls(e.x + e.vx * dt, e.z + e.vz * dt, e.def.radius)
+            val res = PlaygroundWorld.resolveWalls(e.x + e.vx * dt, e.z + e.vz * dt, e.def.radius, wave)
             e.x = res.first
             e.z = res.second
             continue
@@ -903,7 +970,7 @@ fun GameEngine.updateEnemies(dt: Float) {
         }
         e.vx *= 0.88f
         e.vz *= 0.88f
-        val res = PlaygroundWorld.resolveWalls(e.x + e.vx * dt, e.z + e.vz * dt, e.def.radius)
+        val res = PlaygroundWorld.resolveWalls(e.x + e.vx * dt, e.z + e.vz * dt, e.def.radius, wave)
         e.x = res.first
         e.z = res.second
         val actualSpeed = hypot(e.vx, e.vz)
@@ -954,7 +1021,7 @@ fun GameEngine.updateProjectiles(dt: Float) {
 
         if (!pr.isBoomerang) {
             pr.distTraveled += hypot(pr.vx, pr.vz) * dt
-            if (pr.life <= 0f || pr.distTraveled > pr.range || PlaygroundWorld.hitsWall(pr.x, pr.z, 0.32f)) dead = true
+            if (pr.life <= 0f || pr.distTraveled > pr.range || PlaygroundWorld.hitsWall(pr.x, pr.z, 0.32f, wave)) dead = true
         }
 
         if (pr.isEnemy) {
@@ -1019,7 +1086,7 @@ fun GameEngine.updateGemsAndPickups(dt: Float) {
                 while (xp >= xpToNext) {
                     xp -= xpToNext
                     level++
-                    xpToNext = xpToNext * 1.32f + 8f
+                    xpToNext = xpToNext * 1.42f + 16f
                     pendingLevels++
                     soundEngine.play(SoundEngine.Sfx.LEVEL_UP, 0.7f)
                 }
@@ -1044,7 +1111,7 @@ fun GameEngine.updateGemsAndPickups(dt: Float) {
         if (hypot(pk.x - playerX, pk.z - playerZ) < 1.25f) {
             when (pk.kind) {
                 PickupKind.HEAL -> {
-                    playerHp = min(stats.maxHp, playerHp + stats.maxHp * 0.3f)
+                    playerHp = min(stats.maxHp, playerHp + stats.maxHp * 0.22f)
                     addText(playerX, 2.3f, playerZ, "+HP", 0xFF2ED573L, 19f)
                     soundEngine.play(SoundEngine.Sfx.HEAL, 0.58f)
                 }
@@ -1054,23 +1121,23 @@ fun GameEngine.updateGemsAndPickups(dt: Float) {
                     soundEngine.play(SoundEngine.Sfx.SHRINE, 0.58f)
                 }
                 PickupKind.FRENZY -> {
-                    frenzyTimer = 8.0f
+                    frenzyTimer = 5.5f
                     tryUnlockTrophy("frenzy")
                     rings.add(ShockRing(playerX, playerZ, 4.5f, 0xFFF59E0BL, 0.4f, 0.4f))
                     addText(playerX, 2.3f, playerZ, "FRENZY!", 0xFFF59E0BL, 20f)
                     soundEngine.play(SoundEngine.Sfx.SHRINE, 0.65f)
                 }
                 PickupKind.FREEZE -> {
-                    globalFreezeTimer = 4.5f
+                    globalFreezeTimer = 3.0f
                     enemies.forEach { e ->
-                        if (!e.dead) e.freezeTimer = max(e.freezeTimer, if (e.isBoss) 2.2f else 4.5f)
+                        if (!e.dead) e.freezeTimer = max(e.freezeTimer, if (e.isBoss) 1.5f else 3.0f)
                     }
                     rings.add(ShockRing(playerX, playerZ, 12f, 0xFF38BDF8L, 0.55f, 0.55f))
                     addText(playerX, 2.3f, playerZ, "FREEZE ALL!", 0xFF38BDF8L, 20f)
                     soundEngine.play(SoundEngine.Sfx.ZAP, 0.7f)
                 }
                 PickupKind.GIANT -> {
-                    giantTimer = 8.0f
+                    giantTimer = 5.5f
                     tryUnlockTrophy("frenzy")
                     rings.add(ShockRing(playerX, playerZ, 5.0f, 0xFFC084FCL, 0.4f, 0.4f))
                     addText(playerX, 2.3f, playerZ, "GIANT MODE!", 0xFFC084FCL, 20f)
@@ -1097,6 +1164,13 @@ fun GameEngine.updateGemsAndPickups(dt: Float) {
 
 fun GameEngine.updateEffects(dt: Float) {
     crates.forEach { if (it.hitFlash > 0f) it.hitFlash = (it.hitFlash - dt * 6f).coerceAtLeast(0f) }
+    if (gateFlashTimer > 0f) gateFlashTimer = (gateFlashTimer - dt).coerceAtLeast(0f)
+    val git = droppingGates.iterator()
+    while (git.hasNext()) {
+        val dg = git.next()
+        dg.life -= dt
+        if (dg.life <= 0f) git.remove()
+    }
     val rit = rings.iterator()
     while (rit.hasNext()) {
         val r = rit.next()
