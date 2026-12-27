@@ -95,6 +95,8 @@ fun TitleScreen(
             .background(NightPlum),
     ) {
         val isLandscape = maxWidth > maxHeight
+        val isNarrow = maxWidth < 380.dp
+        val isShort = maxHeight < 700.dp
 
         AsyncImage(
             model = R.drawable.img_nexi_banner,
@@ -211,12 +213,12 @@ fun TitleScreen(
                 }
             }
         } else {
-            // Portrait Fallback Layout
+            // Mobile Portrait Layout (adapts cleanly to compact 360x640 phones and tall modern phones)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = if (isNarrow) 12.dp else 16.dp, vertical = if (isShort) 6.dp else 10.dp)
                     .widthIn(max = 560.dp)
                     .align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -228,39 +230,47 @@ fun TitleScreen(
                     onToggleSound = onToggleSound,
                     onToggleMusic = onToggleMusic,
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(if (isShort) 4.dp else 10.dp))
                 Text(
                     text = "NEXI'S",
                     style = MaterialTheme.typography.headlineMedium.copy(
                         color = NexiCyan,
-                        letterSpacing = 6.sp,
-                        fontSize = 18.sp,
+                        letterSpacing = if (isNarrow) 4.sp else 6.sp,
+                        fontSize = if (isShort) 14.sp else 18.sp,
                     ),
                 )
                 Text(
                     text = "PLAYGROUND",
                     style = MaterialTheme.typography.displaySmall.copy(
                         color = AmberGold,
-                        letterSpacing = 2.5.sp,
-                        fontSize = 36.sp,
+                        letterSpacing = if (isNarrow) 1.5.sp else 2.5.sp,
+                        fontSize = when {
+                            isShort -> 28.sp
+                            isNarrow -> 31.sp
+                            else -> 36.sp
+                        },
                     ),
+                    maxLines = 1,
                 )
                 Text(
                     text = stringResource(R.string.tagline),
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = CreamParchment.copy(alpha = 0.85f),
-                        letterSpacing = 1.sp,
+                        letterSpacing = 0.6.sp,
+                        fontSize = if (isNarrow) 9.5.sp else 11.sp,
                     ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(if (isShort) 6.dp else 12.dp))
                 DifficultyBar(difficulty = difficulty, onSelectDifficulty = onSelectDifficulty)
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(if (isShort) 6.dp else 10.dp))
                 TitleTabsRow(
                     activeTab = activeTab,
                     trophiesCount = records.trophies.size,
                     onSelectTab = { activeTab = it },
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(if (isShort) 6.dp else 8.dp))
                 TitleTabContent(
                     activeTab = activeTab,
                     selectedHero = selectedHero,
@@ -271,14 +281,14 @@ fun TitleScreen(
                         .weight(1f)
                         .fillMaxWidth(),
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(if (isShort) 6.dp else 10.dp))
                 ComicButton(
                     text = stringResource(R.string.action_play),
                     onClick = onPlay,
                     icon = Icons.Rounded.PlayArrow,
                     containerColor = AmberGold,
                     shadowColor = AmberGoldDark,
-                    height = 56.dp,
+                    height = if (isShort) 50.dp else 56.dp,
                     tag = "play_button",
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -362,14 +372,16 @@ private fun DifficultyBar(
                     .testTag("diff_${diff.id}")
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (selected) AmberGold else Color.Transparent)
-                    .clickable { onSelectDifficulty(diff) },
+                    .clickable { onSelectDifficulty(diff) }
+                    .padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = diff.label,
                     color = if (selected) InkDark else CreamMuted,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

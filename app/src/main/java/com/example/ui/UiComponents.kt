@@ -22,10 +22,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Hardware
+import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Loop
 import androidx.compose.material.icons.rounded.MyLocation
@@ -35,6 +37,8 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SportsBaseball
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Waves
+import androidx.compose.material.icons.rounded.Whatshot
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -59,6 +63,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.HeroType
+import com.example.game.RelicDef
 import com.example.game.WeaponType
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.AmberGoldDark
@@ -296,7 +301,36 @@ fun upgradeIcon(key: String): ImageVector = when (key) {
     "target" -> Icons.Rounded.MyLocation
     "magnet" -> Icons.Rounded.AutoAwesome
     "boomerang" -> Icons.Rounded.Loop
+    "snowflake" -> Icons.Rounded.AcUnit
+    "hourglass" -> Icons.Rounded.HourglassBottom
+    "crown" -> Icons.Rounded.WorkspacePremium
+    "phoenix" -> Icons.Rounded.Whatshot
+    "fire" -> Icons.Rounded.LocalFireDepartment
     else -> Icons.Rounded.LocalFireDepartment
+}
+
+@Composable
+fun RelicBadge(
+    relic: RelicDef,
+    modifier: Modifier = Modifier.size(30.dp),
+    iconSize: Dp = 18.dp,
+) {
+    val accent = Color(relic.colorHex)
+    Box(
+        modifier = modifier
+            .testTag("relic_badge_${relic.id}")
+            .clip(CircleShape)
+            .background(accent.copy(alpha = 0.22f))
+            .border(1.8.dp, accent, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = upgradeIcon(relic.iconKey),
+            contentDescription = "${relic.name}: ${relic.desc}",
+            tint = accent,
+            modifier = Modifier.size(iconSize),
+        )
+    }
 }
 
 @Composable

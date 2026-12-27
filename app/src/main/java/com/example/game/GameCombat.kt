@@ -37,7 +37,7 @@ private fun GameEngine.randomPowerPickupKind(): PickupKind {
 }
 
 fun GameEngine.spawnEnemy(def: MonsterDef, forceElite: Boolean = false) {
-    val (x, z) = pickRingSpawnPos(15f, 38f, 1.2f)
+    val (x, z) = if (def.ranged) pickRingSpawnPos(19f, 36f, 1.2f) else pickRingSpawnPos(14f, 34f, 1.2f)
 
     val waveIdx = (wave - 1).coerceAtLeast(0)
     val timeScale = 1f + (runElapsedTime / 120f) * 0.28f
@@ -48,15 +48,29 @@ fun GameEngine.spawnEnemy(def: MonsterDef, forceElite: Boolean = false) {
     var spdMul = difficulty.spdMult * (1f + waveIdx * 0.055f + currentWaveProgress() * 0.06f).coerceAtMost(1.85f)
 
     val eliteChance = when {
-        wave >= 3 -> ((wave - 2) * 0.07f).coerceAtMost(0.45f)
-        difficulty == Difficulty.CHAOS && wave >= 2 -> 0.12f
-        else -> 0f
+        wave >= 3 -> ((wave - 1) * 0.065f).coerceAtMost(0.45f)
+        wave == 2 -> if (difficulty == Difficulty.CHAOS) 0.16f else 0.10f
+        else -> if (difficulty == Difficulty.CHAOS) 0.10f else 0.06f
     }
     val isElite = forceElite || rng.nextFloat() < eliteChance
+    val trait = if (isElite) EliteTrait.entries.random(rng) else null
     if (isElite) {
-        hpMul *= 1.9f
+        hpMul *= 2.0f
         dmgMul *= 1.35f
-        spdMul *= 1.18f
+        spdMul *= 1.16f
+        when (trait) {
+            EliteTrait.BERSERKER -> {
+                spdMul *= 1.22f
+                dmgMul *= 1.15f
+            }
+            EliteTrait.FROSTBORN -> hpMul *= 1.10f
+            EliteTrait.STORMLORD -> dmgMul *= 1.10f
+            EliteTrait.IRONCLAD -> {
+                hpMul *= 1.30f
+                spdMul *= 0.92f
+            }
+            null -> Unit
+        }
     }
 
     enemies.add(
@@ -70,7 +84,9 @@ fun GameEngine.spawnEnemy(def: MonsterDef, forceElite: Boolean = false) {
             damage = def.damage * dmgMul,
             speed = def.speed * spdMul,
             isElite = isElite,
+            eliteTrait = trait,
             attackCd = (0.7f + rng.nextFloat() * 1.2f) * (1f - waveIdx * 0.04f).coerceAtLeast(0.5f),
+            specialCd = 2.4f + rng.nextFloat() * 1.6f,
         )
     )
 }
@@ -235,9 +251,14 @@ private fun GameEngine.fireWeapon(w: WeaponInstance) {
                 }
             }
             for (c in crates.toList()) {
-                if (hypot(c.x - playerX, c.z - playerZ) < range + 0.72f) damageCrate(c, dmg)
+                if (hypot(c.x - playerX, c.z - playerZ) < range + 0.72f) {
+                    damageCrate(c, dmg)
+                    hit = true
+                }
             }
             if (hit) {
+                playerAttackTimer = 0.92f
+                playerAttackAngle = aim
                 soundEngine.play(SoundEngine.Sfx.BONK, 0.55f)
                 shakeMag = max(shakeMag, 0.14f)
             }
@@ -256,19 +277,30 @@ private fun GameEngine.fireWeapon(w: WeaponInstance) {
                     Projectile(playerX, playerZ, sin(a) * def.speed, cos(a) * def.speed, dmg, kb, false, if (isEvo) 0xFFFF4D6DL else def.accentHex, range)
                 )
             }
+            playerAttackTimer = max(playerAttackTimer, 0.65f)
+            playerAttackAngle = aim
             soundEngine.play(SoundEngine.Sfx.SHOOT, 0.34f)
         }
 
         WeaponType.AURA -> {
             rings.add(ShockRing(playerX, playerZ, range, if (isEvo) 0xFFFF4D6DL else def.accentHex, 0.32f, 0.32f))
+            var hitAny = false
             for (e in enemies.toList()) {
                 if (!e.dead && hypot(e.x - playerX, e.z - playerZ) < range + e.def.radius) {
                     hitEnemy(e, dmg, kb, atan2(e.x - playerX, e.z - playerZ))
                     if (isEvo) e.freezeTimer = max(e.freezeTimer, 0.45f)
+                    hitAny = true
                 }
             }
             for (c in crates.toList()) {
-                if (hypot(c.x - playerX, c.z - playerZ) < range + 0.72f) damageCrate(c, dmg)
+                if (hypot(c.x - playerX, c.z - playerZ) < range + 0.72f) {
+                    damageCrate(c, dmg)
+                    hitAny = true
+                }
+            }
+            if (hitAny) {
+                playerAttackTimer = max(playerAttackTimer, 0.55f)
+                playerAttackAngle = aim
             }
             soundEngine.play(SoundEngine.Sfx.ZAP, 0.36f)
         }
@@ -284,6 +316,8 @@ private fun GameEngine.fireWeapon(w: WeaponInstance) {
                     )
                 )
             }
+            playerAttackTimer = max(playerAttackTimer, 0.78f)
+            playerAttackAngle = aim
             soundEngine.play(SoundEngine.Sfx.SHOOT, 0.38f)
         }
 
@@ -296,6 +330,8 @@ private fun GameEngine.fireWeapon(w: WeaponInstance) {
                     Projectile(playerX, playerZ, sin(a) * def.speed, cos(a) * def.speed, dmg, kb, false, if (isEvo) 0xFFFF4D6DL else def.accentHex, range)
                 )
             }
+            playerAttackTimer = 0.95f
+            playerAttackAngle = aim
             soundEngine.play(SoundEngine.Sfx.FIRE, 0.45f)
             shakeMag = max(shakeMag, 0.16f)
         }
@@ -306,6 +342,8 @@ private fun GameEngine.fireWeapon(w: WeaponInstance) {
                 .sortedBy { hypot(it.x - playerX, it.z - playerZ) }
                 .take(chainCap)
             if (targets.isNotEmpty()) {
+                playerAttackTimer = max(playerAttackTimer, 0.75f)
+                playerAttackAngle = atan2(targets.first().x - playerX, targets.first().z - playerZ)
                 var prevX = playerX
                 var prevZ = playerZ
                 for (t in targets) {
@@ -326,17 +364,24 @@ private fun GameEngine.fireWeapon(w: WeaponInstance) {
                     Projectile(playerX, playerZ, sin(a) * def.speed, cos(a) * def.speed, dmg, kb, false, if (isEvo) 0xFFFF4D6DL else def.accentHex, range, isFireball = true)
                 )
             }
+            playerAttackTimer = max(playerAttackTimer, 0.85f)
+            playerAttackAngle = aim
             soundEngine.play(SoundEngine.Sfx.FIRE, 0.44f)
         }
 
         WeaponType.SAW -> {
+            var hitAny = false
             for (e in enemies.toList()) {
                 if (!e.dead && hypot(e.x - playerX, e.z - playerZ) < range + e.def.radius) {
                     hitEnemy(e, dmg, kb, atan2(e.x - playerX, e.z - playerZ))
+                    hitAny = true
                 }
             }
             for (c in crates.toList()) {
-                if (hypot(c.x - playerX, c.z - playerZ) < range + 0.72f) damageCrate(c, dmg)
+                if (hypot(c.x - playerX, c.z - playerZ) < range + 0.72f) {
+                    damageCrate(c, dmg)
+                    hitAny = true
+                }
             }
             if (isEvo) {
                 for (k in 0 until 4) {
@@ -345,6 +390,11 @@ private fun GameEngine.fireWeapon(w: WeaponInstance) {
                         Projectile(playerX, playerZ, sin(a) * 14f, cos(a) * 14f, dmg * 0.85f, kb, false, 0xFFFF4D6DL, 8.5f, life = 0.65f)
                     )
                 }
+                hitAny = true
+            }
+            if (hitAny) {
+                playerAttackTimer = max(playerAttackTimer, 0.50f)
+                playerAttackAngle = aim
             }
             soundEngine.play(SoundEngine.Sfx.SHOOT, 0.25f)
         }
@@ -356,10 +406,16 @@ fun GameEngine.hitEnemy(e: Enemy, dmg: Float, kb: Float, ang: Float) {
     val isCrit = rng.nextFloat() < effectiveCritChance()
     var finalDmg = if (isCrit) dmg * stats.critDmg else dmg
     if (e.def.armored) finalDmg *= 0.72f
+    if (e.eliteTrait == EliteTrait.IRONCLAD) finalDmg *= 0.82f
     e.hp -= finalDmg
     e.flash = 0.13f
 
-    val kbScale = if (e.isBoss) 0.28f else 1f
+    val kbScale = when {
+        e.isBoss -> 0.28f
+        e.eliteTrait == EliteTrait.IRONCLAD -> 0.55f
+        e.isElite -> 0.75f
+        else -> 1f
+    }
     e.vx += sin(ang) * kb * kbScale
     e.vz += cos(ang) * kb * kbScale
 
@@ -390,10 +446,13 @@ private fun GameEngine.killEnemy(e: Enemy) {
     soundEngine.play(SoundEngine.Sfx.BONK, 0.52f)
     val burstColor = when {
         e.isGoblin -> 0xFFFFD43BL
-        e.isElite -> 0xFFFF4D6DL
+        e.isElite -> e.eliteTrait?.colorHex ?: 0xFFFF4D6DL
         else -> e.def.bodyHex
     }
     spawnParticles(e.x, e.def.radius, e.z, burstColor, if (e.isBoss) 26 else if (e.isElite || e.isGoblin) 16 else 8)
+    if (e.isElite && !e.isBoss) {
+        rings.add(ShockRing(e.x, e.z, e.def.radius * 3.2f, burstColor, 0.34f, 0.34f))
+    }
     val rewardScale = if (e.isElite) 2 else 1
     gems.add(Gem(e.x, e.z, GemKind.XP, e.def.xp * rewardScale, bobPhase = rng.nextFloat() * 6.28f))
     if (e.isGoblin || e.isElite || rng.nextFloat() < 0.52f + stats.luck) {
@@ -406,21 +465,79 @@ private fun GameEngine.killEnemy(e: Enemy) {
         }
         pickups.add(WorldPickup(e.x, e.z, listOf(PickupKind.FRENZY, PickupKind.FREEZE, PickupKind.GIANT).random(rng)))
         showToast("GOBLIN JACKPOT!")
-    } else if (e.isElite && rng.nextFloat() < 0.28f) {
+    } else if (e.isElite && rng.nextFloat() < (if (hasRelic("golden_crown")) 0.65f else 0.45f)) {
         pickups.add(WorldPickup(e.x, e.z, randomPowerPickupKind()))
+    }
+    if (e.isElite && !e.isBoss && rng.nextFloat() < (if (hasRelic("golden_crown")) 0.34f else 0.22f)) {
+        pickups.add(WorldPickup(e.x + 0.8f, e.z, PickupKind.RELIC))
     }
     if (e.isBoss) {
         tryUnlockTrophy("wave5")
         pickups.add(WorldPickup(e.x, e.z, PickupKind.HEAL))
-        pickups.add(WorldPickup(e.x + 1.4f, e.z, randomPowerPickupKind()))
+        pickups.add(WorldPickup(e.x + 1.4f, e.z, PickupKind.RELIC))
         repeat(5) {
             gems.add(Gem(e.x + rng.nextFloat() * 2.4f - 1.2f, e.z + rng.nextFloat() * 2.4f - 1.2f, GemKind.GOLD, 12))
         }
         shakeMag = 0.6f
         showToast("${e.def.name} defeated!")
     }
+    if (hasRelic("chalice")) {
+        chaliceKillCounter++
+        if (chaliceKillCounter >= 10) {
+            chaliceKillCounter = 0
+            val heal = stats.maxHp * 0.06f
+            playerHp = min(stats.maxHp, playerHp + heal)
+            addText(playerX, 2.2f, playerZ, "+${heal.toInt()} HP", 0xFFFF4D6DL, 15f)
+        }
+    }
     if (kills == 1) tryUnlockTrophy("first")
     if (gold >= 120) tryUnlockTrophy("rich")
+}
+
+fun GameEngine.updateRelics(dt: Float) {
+    if (hasRelic("storm_heart")) {
+        stormRelicTimer -= dt
+        if (stormRelicTimer <= 0f) {
+            stormRelicTimer = 5.0f
+            val targets = enemies.filter { !it.dead && hypot(it.x - playerX, it.z - playerZ) < 16f }
+                .sortedBy { hypot(it.x - playerX, it.z - playerZ) }
+                .take(3)
+            if (targets.isNotEmpty()) {
+                val dmg = (24f + wave * 8f) * effectiveDmgMult()
+                var prevX = playerX
+                var prevZ = playerZ
+                for (t in targets) {
+                    hitEnemy(t, dmg, 6f, atan2(t.x - playerX, t.z - playerZ))
+                    bolts.add(LightningBolt(prevX, prevZ, t.x, t.z, 0xFF38BDF8L, 0.28f, 0.28f))
+                    prevX = t.x
+                    prevZ = t.z
+                }
+                soundEngine.play(SoundEngine.Sfx.ZAP, 0.45f)
+            }
+        }
+    }
+    if (hasRelic("meteor_totem")) {
+        meteorRelicTimer -= dt
+        if (meteorRelicTimer <= 0f) {
+            meteorRelicTimer = 6.0f
+            val target = enemies.filter { !it.dead }.minByOrNull { hypot(it.x - playerX, it.z - playerZ) }
+            if (target != null && hypot(target.x - playerX, target.z - playerZ) < 24f) {
+                val mx = target.x
+                val mz = target.z
+                val rad = 5.2f * effectiveAoe()
+                val dmg = (48f + wave * 16f) * effectiveDmgMult()
+                rings.add(ShockRing(mx, mz, rad, 0xFFFB923CL, 0.42f, 0.42f))
+                spawnParticles(mx, 1.4f, mz, 0xFFFF6B35L, 16)
+                shakeMag = max(shakeMag, 0.32f)
+                soundEngine.play(SoundEngine.Sfx.FIRE, 0.58f)
+                for (e in enemies.toList()) {
+                    if (!e.dead && hypot(e.x - mx, e.z - mz) <= rad + e.def.radius) {
+                        hitEnemy(e, dmg, 14f, atan2(e.x - mx, e.z - mz))
+                    }
+                }
+            }
+        }
+    }
 }
 
 fun GameEngine.damageCrate(c: Crate, dmg: Float) {
@@ -461,9 +578,46 @@ private fun GameEngine.damagePlayer(dmg: Float) {
     soundEngine.play(SoundEngine.Sfx.HURT, 0.7f)
     addText(playerX, 2.3f, playerZ, "-${actual.toInt()}", 0xFFFF5E7EL, 19f)
     spawnParticles(playerX, 1.2f, playerZ, 0xFFFF5E7EL, 7)
+
+    // Frost Nova Ring relic triggers freeze blast on hit
+    if (hasRelic("frost_ring")) {
+        val fr = 6.5f * effectiveAoe()
+        rings.add(ShockRing(playerX, playerZ, fr, 0xFF7DD3FCL, 0.4f, 0.4f))
+        enemies.forEach { e ->
+            if (!e.dead && hypot(e.x - playerX, e.z - playerZ) <= fr + e.def.radius) {
+                e.freezeTimer = max(e.freezeTimer, if (e.isBoss) 1.1f else 2.2f)
+            }
+        }
+    }
+    // Thorns Carapace relic reflects damage back to close attackers
+    if (hasRelic("thorns")) {
+        val refl = (dmg * 1.6f).coerceAtLeast(18f)
+        enemies.toList().forEach { e ->
+            if (!e.dead && hypot(e.x - playerX, e.z - playerZ) <= 4.2f + e.def.radius) {
+                hitEnemy(e, refl, 10f, atan2(e.x - playerX, e.z - playerZ))
+            }
+        }
+    }
+
     if (playerHp <= 0f) {
-        playerHp = 0f
-        endRun()
+        if (hasRelic("phoenix") && !phoenixUsed) {
+            phoenixUsed = true
+            playerHp = stats.maxHp * 0.5f
+            hurtTimer = 2.0f
+            rings.add(ShockRing(playerX, playerZ, 8.5f, 0xFFFF6B35L, 0.55f, 0.55f))
+            spawnParticles(playerX, 1.2f, playerZ, 0xFFFFD43BL, 24)
+            shakeMag = 0.65f
+            soundEngine.play(SoundEngine.Sfx.MEGABONK, 0.8f)
+            enemies.toList().forEach { e ->
+                if (!e.dead && hypot(e.x - playerX, e.z - playerZ) <= 8.5f + e.def.radius) {
+                    hitEnemy(e, (55f + wave * 12f) * effectiveDmgMult(), 22f, atan2(e.x - playerX, e.z - playerZ))
+                }
+            }
+            showToast("PHOENIX REVIVE!")
+        } else {
+            playerHp = 0f
+            endRun()
+        }
     }
 }
 
@@ -500,6 +654,8 @@ fun GameEngine.updateEnemies(dt: Float) {
             continue
         }
         if (e.flash > 0f) e.flash -= dt
+        if (e.attackAnim > 0f) e.attackAnim = (e.attackAnim - dt * 3.8f).coerceAtLeast(0f)
+        if (e.meleeAnimCd > 0f) e.meleeAnimCd = (e.meleeAnimCd - dt).coerceAtLeast(0f)
 
         // Biome hazard interactions
         val enemyBiome = PlaygroundWorld.currentBiomeName(e.x, e.z)
@@ -522,6 +678,8 @@ fun GameEngine.updateEnemies(dt: Float) {
         // Frozen monsters pause AI & attacks
         if (e.freezeTimer > 0f) {
             e.freezeTimer -= dt
+            e.windupAnim = 0f
+            e.moveRatio = 0f
             e.vx *= 0.84f
             e.vz *= 0.84f
             val res = PlaygroundWorld.resolveWalls(e.x + e.vx * dt, e.z + e.vz * dt, e.def.radius)
@@ -544,6 +702,7 @@ fun GameEngine.updateEnemies(dt: Float) {
         e.facing = ang
         val chillMult = if (enemyBiome == "Frost Garden") 0.72f else 1f
         val effSpeed = e.speed * chillMult
+        var nextWindup = 0f
 
         when {
             e.isGoblin -> {
@@ -559,8 +718,13 @@ fun GameEngine.updateEnemies(dt: Float) {
                     e.vz += cos(ang) * effSpeed * dt * 2.4f
                 }
                 e.attackCd -= dt
+                if (e.attackCd in 0f..0.48f) {
+                    nextWindup = (1f - e.attackCd / 0.48f).coerceIn(0f, 1f)
+                }
                 if (e.attackCd <= 0f) {
                     e.attackCd = (2.8f - (bossTier - 1) * 0.25f).coerceAtLeast(1.65f)
+                    e.attackAnim = 1f
+                    nextWindup = 0f
                     if (d < 9.5f) {
                         dangerZones.add(
                             DangerZone(
@@ -627,30 +791,111 @@ fun GameEngine.updateEnemies(dt: Float) {
             }
 
             e.def.ranged -> {
-                val moveDir = when {
-                    d < 6f -> -1f
-                    d > 9.5f -> 1f
-                    else -> 0f
+                if (d < 10.5f) {
+                    // Backpedal to maintain long firing distance
+                    e.vx -= sin(ang) * effSpeed * dt * 2.5f
+                    e.vz -= cos(ang) * effSpeed * dt * 2.5f
+                } else if (d > 17.5f) {
+                    // Close into optimal sniping band
+                    e.vx += sin(ang) * effSpeed * dt * 2.4f
+                    e.vz += cos(ang) * effSpeed * dt * 2.4f
+                } else {
+                    // Strafe laterally while sniping from afar
+                    val strafeSide = if ((e.id and 1) == 0) 1f else -1f
+                    val strafeAng = ang + (PI.toFloat() / 2f) * strafeSide
+                    e.vx += sin(strafeAng) * effSpeed * 0.72f * dt * 2.2f
+                    e.vz += cos(strafeAng) * effSpeed * 0.72f * dt * 2.2f
                 }
-                e.vx += sin(ang) * effSpeed * moveDir * dt * 2.4f
-                e.vz += cos(ang) * effSpeed * moveDir * dt * 2.4f
                 e.attackCd -= dt
-                if (e.attackCd <= 0f && d < 16f) {
-                    e.attackCd = (1.6f + rng.nextFloat() * 0.8f) * rangedCdScale
+                if (d < 26f && e.attackCd in 0f..0.34f) {
+                    nextWindup = (1f - e.attackCd / 0.34f).coerceIn(0f, 1f)
+                }
+                if (e.attackCd <= 0f && d < 26f) {
+                    e.attackCd = (1.55f + rng.nextFloat() * 0.75f) * rangedCdScale
+                    e.attackAnim = 1f
+                    nextWindup = 0f
+                    // Slight predictive lead-aiming for long-range shots
+                    val shotSpd = projSpd * 1.15f
+                    val travelT = (d / shotSpd).coerceAtMost(0.65f) * 0.45f
+                    val aimX = playerX + playerVx * travelT
+                    val aimZ = playerZ + playerVz * travelT
+                    val shotAng = atan2(aimX - e.x, aimZ - e.z)
+                    val boltColor = when (e.def.id) {
+                        "frost_imp" -> 0xFF38BDF8L
+                        "spark_bug", "thunder_drone" -> 0xFFFDE047L
+                        "toxic_shroom" -> 0xFFA3E635L
+                        "storm_caller" -> 0xFF818CF8L
+                        else -> 0xFFE879F9L
+                    }
                     projectiles.add(
-                        Projectile(e.x, e.z, sin(ang) * projSpd, cos(ang) * projSpd, e.damage * 0.8f, 0f, true, 0xFFE879F9L, 28f, life = 2.6f)
+                        Projectile(e.x, e.z, sin(shotAng) * shotSpd, cos(shotAng) * shotSpd, e.damage * 0.8f, 0f, true, boltColor, 34f, life = 3.2f)
                     )
-                    soundEngine.play(SoundEngine.Sfx.SHOOT, 0.25f)
+                    soundEngine.play(SoundEngine.Sfx.SHOOT, 0.22f)
                 }
             }
 
             else -> {
                 e.vx += sin(ang) * effSpeed * dt * 3.2f
                 e.vz += cos(ang) * effSpeed * dt * 3.2f
+                // Melee attack telegraph lunge when within strike reach
+                if (d < e.def.radius + playerR + 1.45f && e.meleeAnimCd <= 0f) {
+                    e.attackAnim = 1f
+                    e.meleeAnimCd = if (e.eliteTrait == EliteTrait.BERSERKER) 0.56f else 0.88f
+                    e.vx += sin(ang) * 4.4f
+                    e.vz += cos(ang) * 4.4f
+                } else if (d < e.def.radius + playerR + 2.4f && e.meleeAnimCd in 0f..0.24f) {
+                    nextWindup = (1f - e.meleeAnimCd / 0.24f).coerceIn(0f, 1f)
+                }
             }
         }
 
-        val maxV = effSpeed * if (e.isBoss) 1.5f else 1.75f
+        // Elite Champion Special Trait Behaviors
+        if (e.isElite && !e.isBoss && e.eliteTrait != null) {
+            e.specialCd -= dt
+            if (d < 22f && e.specialCd in 0f..0.44f) {
+                nextWindup = max(nextWindup, (1f - e.specialCd / 0.44f).coerceIn(0f, 1f))
+            }
+            if (e.specialCd <= 0f && d < 22f) {
+                e.attackAnim = 1f
+                when (e.eliteTrait) {
+                    EliteTrait.BERSERKER -> {
+                        e.specialCd = 3.2f
+                        e.vx += sin(ang) * 14f
+                        e.vz += cos(ang) * 14f
+                        rings.add(ShockRing(e.x, e.z, 2.4f, EliteTrait.BERSERKER.colorHex, 0.26f, 0.26f))
+                        spawnParticles(e.x, 0.6f, e.z, EliteTrait.BERSERKER.colorHex, 6)
+                    }
+                    EliteTrait.FROSTBORN -> {
+                        e.specialCd = 3.8f
+                        for (k in 0 until 4) {
+                            val ba = ang + k * (PI.toFloat() / 2f)
+                            projectiles.add(
+                                Projectile(e.x, e.z, sin(ba) * projSpd * 0.9f, cos(ba) * projSpd * 0.9f, e.damage * 0.68f, 0f, true, EliteTrait.FROSTBORN.colorHex, 24f, life = 2.6f)
+                            )
+                        }
+                        rings.add(ShockRing(e.x, e.z, 2.6f, EliteTrait.FROSTBORN.colorHex, 0.28f, 0.28f))
+                    }
+                    EliteTrait.STORMLORD -> {
+                        e.specialCd = 3.5f
+                        for (off in listOf(-0.24f, 0f, 0.24f)) {
+                            val ba = ang + off
+                            projectiles.add(
+                                Projectile(e.x, e.z, sin(ba) * projSpd * 1.08f, cos(ba) * projSpd * 1.08f, e.damage * 0.72f, 0f, true, EliteTrait.STORMLORD.colorHex, 28f, life = 2.8f)
+                            )
+                        }
+                    }
+                    EliteTrait.IRONCLAD -> {
+                        e.specialCd = 4.2f
+                        if (d < 8.5f) {
+                            dangerZones.add(DangerZone(e.x, e.z, 3.3f, e.damage * 0.85f, EliteTrait.IRONCLAD.colorHex, 0.95f, 0.95f))
+                        }
+                    }
+                }
+            }
+        }
+        e.windupAnim = nextWindup
+
+        val maxV = effSpeed * if (e.isBoss) 1.5f else 1.85f
         val vm = hypot(e.vx, e.vz)
         if (vm > maxV) {
             e.vx = e.vx / vm * maxV
@@ -661,9 +906,12 @@ fun GameEngine.updateEnemies(dt: Float) {
         val res = PlaygroundWorld.resolveWalls(e.x + e.vx * dt, e.z + e.vz * dt, e.def.radius)
         e.x = res.first
         e.z = res.second
-        e.walkPhase += dt * (effSpeed + 4f)
+        val actualSpeed = hypot(e.vx, e.vz)
+        e.moveRatio = (actualSpeed / effSpeed.coerceAtLeast(0.5f)).coerceIn(0f, 1.3f)
+        e.walkPhase += dt * (2.6f + actualSpeed * 1.65f)
 
         if (!e.isGoblin && d < e.def.radius + playerR + 0.12f && hurtTimer <= 0f && jumpTimer <= 0f) {
+            e.attackAnim = 1f
             damagePlayer(e.damage)
             if (e.def.explodes) {
                 rings.add(ShockRing(e.x, e.z, 3.6f, 0xFFFF6B35L, 0.36f, 0.36f))
@@ -827,6 +1075,17 @@ fun GameEngine.updateGemsAndPickups(dt: Float) {
                     rings.add(ShockRing(playerX, playerZ, 5.0f, 0xFFC084FCL, 0.4f, 0.4f))
                     addText(playerX, 2.3f, playerZ, "GIANT MODE!", 0xFFC084FCL, 20f)
                     soundEngine.play(SoundEngine.Sfx.MEGABONK, 0.7f)
+                }
+                PickupKind.RELIC -> {
+                    val pool = GameCatalog.allRelics.filter { !hasRelic(it.id) }
+                    if (pool.isNotEmpty()) {
+                        grantRelic(pool.random(rng))
+                    } else {
+                        gold += 25
+                        playerHp = min(stats.maxHp, playerHp + stats.maxHp * 0.25f)
+                        addText(playerX, 2.3f, playerZ, "+25 GOLD & HP!", 0xFFFDE047L, 19f)
+                        soundEngine.play(SoundEngine.Sfx.SHRINE, 0.65f)
+                    }
                 }
             }
             pit.remove()

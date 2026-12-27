@@ -57,7 +57,9 @@ fun ArenaCanvas(
     Canvas(modifier = modifier.fillMaxSize()) {
         @Suppress("UNUSED_EXPRESSION") frameTick
 
-        val u = 9.5.dp.toPx().coerceIn(22f, 32f)
+        val minU = 10.dp.toPx()
+        val maxU = 16.dp.toPx()
+        val u = (size.minDimension / 24.5f).coerceIn(minU, maxU)
         val uz = u * Z_SCALE
         val halfW = size.width / 2f
         val halfH = size.height / 2f
@@ -505,6 +507,27 @@ fun ArenaCanvas(
             ),
         )
 
+        // Elite Champion Nameplates
+        for (e in engine.enemies) {
+            if (e.dead || !e.isElite || e.isBoss) continue
+            val trait = e.eliteTrait ?: continue
+            val ex = sx(e.x)
+            val r = e.def.radius * u * 1.24f
+            val ey = sy(e.z) - r * 1.65f - 28f
+            val label = "★ ${trait.title}"
+            textPaint.textSize = (u * 0.44f).coerceIn(11f, 15f)
+            textPaint.color = android.graphics.Color.argb(230, 10, 13, 28)
+            drawContext.canvas.nativeCanvas.drawText(label, ex + 1.5f, ey + 1.5f, textPaint)
+            val c = Color(trait.colorHex)
+            textPaint.color = android.graphics.Color.argb(
+                255,
+                (c.red * 255).toInt(),
+                (c.green * 255).toInt(),
+                (c.blue * 255).toInt(),
+            )
+            drawContext.canvas.nativeCanvas.drawText(label, ex, ey, textPaint)
+        }
+
         // Floating Damage & Ability Callouts
         for (ft in engine.texts) {
             val alpha = ((ft.life / ft.maxLife) * 255).toInt().coerceIn(0, 255)
@@ -521,10 +544,6 @@ fun ArenaCanvas(
                 (c.blue * 255).toInt(),
             )
             drawContext.canvas.nativeCanvas.drawText(ft.text, txPos, tyPos, textPaint)
-        }
-
-        if (engine.screen == GameScreen.PLAYING) {
-            drawPlaygroundMinimap(engine)
         }
     }
 }
@@ -744,6 +763,36 @@ private fun DrawScope.drawPickup25D(pk: WorldPickup, px: Float, py: Float, u: Fl
             drawCircle(Color(0xFFFDE047), radius = 4.8f, center = Offset(px, gy))
             drawCircle(Color(0xFF0C0F21), radius = 9.5f, center = Offset(px, gy), style = Stroke(2f))
         }
+        PickupKind.RELIC -> {
+            val haloR = u * 0.92f
+            drawCircle(Color(0xFFFBBF24).copy(alpha = 0.24f), radius = haloR, center = Offset(px, gy))
+            drawCircle(Color(0xFFFDE047).copy(alpha = 0.45f), radius = haloR * 0.68f, center = Offset(px, gy))
+            drawCircle(
+                Color(0xFFFDE047).copy(alpha = 0.85f),
+                radius = haloR * 0.82f,
+                center = Offset(px, gy),
+                style = Stroke(2f),
+            )
+            // Radiant diamond-star relic core
+            val outer = Path().apply {
+                moveTo(px, gy - 14f)
+                lineTo(px + 10.5f, gy)
+                lineTo(px, gy + 14f)
+                lineTo(px - 10.5f, gy)
+                close()
+            }
+            drawPath(outer, Color(0xFFF59E0B))
+            drawPath(outer, Color(0xFF0C0F21), style = Stroke(2.2f))
+            val inner = Path().apply {
+                moveTo(px, gy - 8.5f)
+                lineTo(px + 6f, gy)
+                lineTo(px, gy + 8.5f)
+                lineTo(px - 6f, gy)
+                close()
+            }
+            drawPath(inner, Color(0xFFFEF08A))
+            drawCircle(Color.White, radius = 2.8f, center = Offset(px - 1.5f, gy - 2.5f))
+        }
     }
 }
 
@@ -881,83 +930,95 @@ private fun DrawScope.drawBiomeLandmarks25D(
     }
 }
 
-private fun DrawScope.drawPlaygroundMinimap(engine: GameEngine) {
-    val isLandscape = size.width > size.height
-    val mapSize = if (isLandscape) 80.dp.toPx() else 90.dp.toPx()
-    val mx = if (isLandscape) size.width - mapSize - 14.dp.toPx() else 14.dp.toPx()
-    val my = if (isLandscape) 66.dp.toPx() else 146.dp.toPx()
-    val worldSpan = PlaygroundWorld.ARENA_HALF * 2f
-    val s = mapSize / worldSpan
+@Composable
+fun PlaygroundMinimap(
+    engine: GameEngine,
+    frameTick: Long,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        @Suppress("UNUSED_EXPRESSION") frameTick
+        val mapSize = size.minDimension
+        val worldSpan = PlaygroundWorld.ARENA_HALF * 2f
+        val s = mapSize / worldSpan
 
-    fun mapX(wx: Float) = mx + (wx + PlaygroundWorld.ARENA_HALF) * s
-    fun mapY(wz: Float) = my + (wz + PlaygroundWorld.ARENA_HALF) * s
+        fun mapX(wx: Float) = (wx + PlaygroundWorld.ARENA_HALF) * s
+        fun mapY(wz: Float) = (wz + PlaygroundWorld.ARENA_HALF) * s
 
-    drawRoundRect(
-        color = Color(0xFF0A0D1E).copy(alpha = 0.84f),
-        topLeft = Offset(mx - 4f, my - 4f),
-        size = Size(mapSize + 8f, mapSize + 8f),
-        cornerRadius = CornerRadius(12f),
-    )
-
-    for (b in PlaygroundWorld.biomePads) {
-        drawRect(
-            color = Color(b.floorHex).copy(alpha = 0.92f),
-            topLeft = Offset(mapX(b.x - b.w / 2f), mapY(b.z - b.d / 2f)),
-            size = Size(b.w * s, b.d * s),
+        drawRoundRect(
+            color = Color(0xFF0A0D1E).copy(alpha = 0.86f),
+            topLeft = Offset.Zero,
+            size = Size(mapSize, mapSize),
+            cornerRadius = CornerRadius(12f),
         )
-        drawRect(
-            color = Color(b.borderHex).copy(alpha = 0.35f),
-            topLeft = Offset(mapX(b.x - b.w / 2f), mapY(b.z - b.d / 2f)),
-            size = Size(b.w * s, b.d * s),
-            style = Stroke(1f),
-        )
-    }
 
-    for (w in PlaygroundWorld.roomWalls) {
-        drawRect(
-            color = Color(0xFF94A3B8).copy(alpha = 0.85f),
-            topLeft = Offset(mapX(w.x - w.w / 2f), mapY(w.z - w.d / 2f)),
-            size = Size((w.w * s).coerceAtLeast(1.5f), (w.d * s).coerceAtLeast(1.5f)),
-        )
-    }
-
-    for (cf in PlaygroundWorld.campfires) {
-        drawCircle(Color(0xFF4ADE80), radius = 2.6f, center = Offset(mapX(cf.x), mapY(cf.z)))
-    }
-    for (tp in PlaygroundWorld.teleporters) {
-        drawCircle(Color(tp.colorHex), radius = 2.6f, center = Offset(mapX(tp.fromX), mapY(tp.fromZ)))
-    }
-    engine.shrine?.let { sh ->
-        if (!sh.done) {
-            drawCircle(Color(0xFFFDE047), radius = 3.4f, center = Offset(mapX(sh.x), mapY(sh.z)))
+        for (b in PlaygroundWorld.biomePads) {
+            drawRect(
+                color = Color(b.floorHex).copy(alpha = 0.92f),
+                topLeft = Offset(mapX(b.x - b.w / 2f), mapY(b.z - b.d / 2f)),
+                size = Size(b.w * s, b.d * s),
+            )
+            drawRect(
+                color = Color(b.borderHex).copy(alpha = 0.35f),
+                topLeft = Offset(mapX(b.x - b.w / 2f), mapY(b.z - b.d / 2f)),
+                size = Size(b.w * s, b.d * s),
+                style = Stroke(1f),
+            )
         }
-    }
 
-    // Live enemy blips on radar
-    for (e in engine.enemies) {
-        if (e.dead) continue
-        when {
-            e.isBoss -> drawCircle(Color(0xFFFF4D6D), radius = 4.4f, center = Offset(mapX(e.x), mapY(e.z)))
-            e.isGoblin -> {
-                drawCircle(Color(0xFFFFD43B), radius = 3.4f, center = Offset(mapX(e.x), mapY(e.z)))
-                drawCircle(Color.White, radius = 1.4f, center = Offset(mapX(e.x), mapY(e.z)))
+        for (w in PlaygroundWorld.roomWalls) {
+            drawRect(
+                color = Color(0xFF94A3B8).copy(alpha = 0.85f),
+                topLeft = Offset(mapX(w.x - w.w / 2f), mapY(w.z - w.d / 2f)),
+                size = Size((w.w * s).coerceAtLeast(1.5f), (w.d * s).coerceAtLeast(1.5f)),
+            )
+        }
+
+        for (cf in PlaygroundWorld.campfires) {
+            drawCircle(Color(0xFF4ADE80), radius = 2.4f, center = Offset(mapX(cf.x), mapY(cf.z)))
+        }
+        for (tp in PlaygroundWorld.teleporters) {
+            drawCircle(Color(tp.colorHex), radius = 2.4f, center = Offset(mapX(tp.fromX), mapY(tp.fromZ)))
+        }
+        engine.shrine?.let { sh ->
+            if (!sh.done) {
+                drawCircle(Color(0xFFFDE047), radius = 3.2f, center = Offset(mapX(sh.x), mapY(sh.z)))
             }
-            e.isElite -> drawCircle(Color(0xFFFFB830), radius = 2.4f, center = Offset(mapX(e.x), mapY(e.z)))
-            else -> drawCircle(Color(0xFFEF4444).copy(alpha = 0.72f), radius = 1.4f, center = Offset(mapX(e.x), mapY(e.z)))
         }
+        for (pk in engine.pickups) {
+            if (pk.kind == PickupKind.RELIC) {
+                val rx = mapX(pk.x)
+                val ry = mapY(pk.z)
+                drawCircle(Color(0xFFFBBF24).copy(alpha = 0.48f), radius = 4.8f, center = Offset(rx, ry))
+                drawCircle(Color(0xFFFEF08A), radius = 2.6f, center = Offset(rx, ry))
+            }
+        }
+
+        for (e in engine.enemies) {
+            if (e.dead) continue
+            when {
+                e.isBoss -> drawCircle(Color(0xFFFF4D6D), radius = 4.2f, center = Offset(mapX(e.x), mapY(e.z)))
+                e.isGoblin -> {
+                    drawCircle(Color(0xFFFFD43B), radius = 3.2f, center = Offset(mapX(e.x), mapY(e.z)))
+                    drawCircle(Color.White, radius = 1.3f, center = Offset(mapX(e.x), mapY(e.z)))
+                }
+                e.isElite -> drawCircle(Color(0xFFFFB830), radius = 2.2f, center = Offset(mapX(e.x), mapY(e.z)))
+                else -> drawCircle(Color(0xFFEF4444).copy(alpha = 0.72f), radius = 1.3f, center = Offset(mapX(e.x), mapY(e.z)))
+            }
+        }
+
+        val px = mapX(engine.playerX)
+        val py = mapY(engine.playerZ)
+        drawCircle(Color(0xFF2CE8F5).copy(alpha = 0.35f), radius = 5.8f, center = Offset(px, py))
+        drawCircle(Color(0xFF2CE8F5), radius = 3.2f, center = Offset(px, py))
+        drawCircle(Color.White, radius = 1.4f, center = Offset(px, py))
+
+        drawRoundRect(
+            color = Color(0xFF2CE8F5).copy(alpha = 0.74f),
+            topLeft = Offset.Zero,
+            size = Size(mapSize, mapSize),
+            cornerRadius = CornerRadius(12f),
+            style = Stroke(2f),
+        )
     }
-
-    val px = mapX(engine.playerX)
-    val py = mapY(engine.playerZ)
-    drawCircle(Color(0xFF2CE8F5).copy(alpha = 0.35f), radius = 6.2f, center = Offset(px, py))
-    drawCircle(Color(0xFF2CE8F5), radius = 3.4f, center = Offset(px, py))
-    drawCircle(Color.White, radius = 1.5f, center = Offset(px, py))
-
-    drawRoundRect(
-        color = Color(0xFF2CE8F5).copy(alpha = 0.72f),
-        topLeft = Offset(mx - 4f, my - 4f),
-        size = Size(mapSize + 8f, mapSize + 8f),
-        cornerRadius = CornerRadius(12f),
-        style = Stroke(2f),
-    )
 }

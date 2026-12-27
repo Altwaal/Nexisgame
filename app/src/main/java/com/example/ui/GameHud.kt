@@ -8,8 +8,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,6 +58,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -74,13 +78,18 @@ fun GameHud(
     hud: HudSnapshot,
     joyOrigin: Offset?,
     joyKnob: Offset?,
+    minimapContent: @Composable (Modifier) -> Unit,
     onPause: () -> Unit,
     onToggleSound: () -> Unit,
     onToggleMusic: () -> Unit,
     onDash: () -> Unit,
     onSlam: () -> Unit,
 ) {
-    Box(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isLandscape = maxWidth > maxHeight
+        val isNarrow = maxWidth < 380.dp
+        val isShort = maxHeight < 680.dp
+
         // Low-HP crimson danger vignette
         val hpRatio = (hud.hp / hud.maxHp.coerceAtLeast(1f)).coerceIn(0f, 1f)
         if (hpRatio < 0.32f) {
@@ -118,222 +127,120 @@ fun GameHud(
             }
         }
 
+        val secsLeft = hud.waveTimeRemaining.toInt().coerceAtLeast(0)
+        val mins = secsLeft / 60
+        val secs = secsLeft % 60
+        val clockText = "$mins:${secs.toString().padStart(2, '0')}"
+        val waveDur = GameCatalog.waveDuration(hud.wave).coerceAtLeast(1f)
+        val waveProg = (1f - hud.waveTimeRemaining / waveDur).coerceIn(0f, 1f)
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = if (isNarrow) 10.dp else 12.dp, vertical = 6.dp),
         ) {
-            // Top HUD Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                // Left: HP + XP + Gold/Kills + Shield pill
-                Box(modifier = Modifier.weight(1f)) {
+            if (isLandscape) {
+                // Landscape: 3-column arcade header + minimap tucked under right controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
+                ) {
                     Column(
-                        modifier = Modifier.widthIn(max = 220.dp),
+                        modifier = Modifier.weight(1f).widthIn(max = 220.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                    HudMeter(
-                        ratio = (hud.hp / hud.maxHp.coerceAtLeast(1f)).coerceIn(0f, 1f),
-                        color = ChiliRed,
-                        label = "${hud.hp.toInt()}/${hud.maxHp.toInt()}",
-                        heightDp = 20,
-                    )
-                    HudMeter(
-                        ratio = (hud.xp / hud.xpToNext.coerceAtLeast(1f)).coerceIn(0f, 1f),
-                        color = LimeXp,
-                        label = "LV ${hud.level}",
-                        heightDp = 14,
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        StatBadge(icon = Icons.Rounded.MonetizationOn, value = "${hud.gold}", tint = AmberGold)
-                        StatBadge(value = "KO ${hud.kills}", tint = CreamParchment)
-                        if (hud.maxShield > 0) {
-                            StatBadge(icon = Icons.Rounded.Shield, value = "${hud.shield}/${hud.maxShield}", tint = NexiCyan)
-                        }
+                        HudMeter(
+                            ratio = hpRatio,
+                            color = ChiliRed,
+                            label = "${hud.hp.toInt()}/${hud.maxHp.toInt()}",
+                            heightDp = 19,
+                        )
+                        HudMeter(
+                            ratio = (hud.xp / hud.xpToNext.coerceAtLeast(1f)).coerceIn(0f, 1f),
+                            color = LimeXp,
+                            label = "LV ${hud.level}",
+                            heightDp = 13,
+                        )
+                        StatBadgesRow(hud = hud)
                     }
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    ) {
+                        WaveClockBadge(wave = hud.wave, clockText = clockText, secsLeft = secsLeft, waveProg = waveProg)
+                        Spacer(Modifier.height(4.dp))
+                        BiomeAndThreatRow(hud = hud)
+                        ActiveBuffsRow(hud = hud)
+                    }
+
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        HudActionIcons(
+                            hud = hud,
+                            onToggleMusic = onToggleMusic,
+                            onToggleSound = onToggleSound,
+                            onPause = onPause,
+                        )
+                        minimapContent(Modifier.size(if (isShort) 68.dp else 80.dp))
                     }
                 }
-
-                // Center: Wave + 1:00 Countdown + Progress Strip + Biome & Threat tags
-                val secsLeft = hud.waveTimeRemaining.toInt().coerceAtLeast(0)
-                val mins = secsLeft / 60
-                val secs = secsLeft % 60
-                val clockText = "$mins:${secs.toString().padStart(2, '0')}"
-                val waveDur = GameCatalog.waveDuration(hud.wave).coerceAtLeast(1f)
-                val waveProg = (1f - hud.waveTimeRemaining / waveDur).coerceIn(0f, 1f)
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(horizontal = 8.dp),
+            } else {
+                // Mobile Portrait: 2-tier responsive layout so nothing overlaps or squishes on 360dp-412dp screens
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(Color(0xFF282047), SurfacePlum.copy(alpha = 0.94f)),
-                                ),
-                            )
-                            .border(2.dp, AmberGold, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 14.dp, vertical = 5.dp),
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "WAVE ${hud.wave}",
-                                color = AmberGold,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 1.sp,
-                                ),
-                            )
-                            Text(
-                                text = clockText,
-                                color = if (secsLeft <= 10) ChiliRed else CreamParchment,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = 19.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                ),
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Box(
-                                modifier = Modifier
-                                    .width(64.dp)
-                                    .height(4.dp)
-                                    .clip(CircleShape)
-                                    .background(InkDark),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(waveProg)
-                                        .height(4.dp)
-                                        .background(AmberGold),
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color(0xFF0C0F21).copy(alpha = 0.86f))
-                                .border(1.dp, NexiCyan.copy(alpha = 0.6f), CircleShape)
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Icon(Icons.Rounded.Explore, null, tint = NexiCyan, modifier = Modifier.size(11.dp))
-                            Text(
-                                text = hud.biomeName,
-                                color = NexiCyan,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            )
-                        }
-                        val threatColor = when {
-                            hud.threatMult >= 2.5f -> ChiliRed
-                            hud.threatMult >= 1.6f -> AmberGold
-                            else -> NexiCyan
-                        }
-                        Row(
-                            modifier = Modifier
-                                .testTag("hud_threat_pill")
-                                .clip(CircleShape)
-                                .background(Color(0xFF0C0F21).copy(alpha = 0.88f))
-                                .border(1.dp, threatColor.copy(alpha = 0.75f), CircleShape)
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Icon(Icons.Rounded.Whatshot, null, tint = threatColor, modifier = Modifier.size(11.dp))
-                            Text(
-                                text = "x${"%.1f".format(hud.threatMult)}",
-                                color = threatColor,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                            )
-                        }
-                    }
-                    if (hud.biomePerk.isNotBlank()) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = hud.biomePerk,
-                            color = CreamParchment.copy(alpha = 0.86f),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                        )
-                    }
-                    if (hud.frenzyTimer > 0f || hud.giantTimer > 0f || hud.freezeTimer > 0f) {
-                        Spacer(Modifier.height(3.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (hud.frenzyTimer > 0f) {
-                                StatBadge(icon = Icons.Rounded.Bolt, value = "FRENZY ${hud.frenzyTimer.toInt() + 1}s", tint = AmberGold)
-                            }
-                            if (hud.giantTimer > 0f) {
-                                StatBadge(value = "GIANT ${hud.giantTimer.toInt() + 1}s", tint = Color(0xFFC084FC))
-                            }
-                            if (hud.freezeTimer > 0f) {
-                                StatBadge(value = "FREEZE ${hud.freezeTimer.toInt() + 1}s", tint = NexiCyan)
-                            }
-                        }
-                    }
+                    WaveClockCompactPill(
+                        wave = hud.wave,
+                        clockText = clockText,
+                        secsLeft = secsLeft,
+                        waveProg = waveProg,
+                        threatMult = hud.threatMult,
+                    )
+                    HudActionIcons(
+                        hud = hud,
+                        onToggleMusic = onToggleMusic,
+                        onToggleSound = onToggleSound,
+                        onPause = onPause,
+                    )
                 }
 
-                // Right: Music + Sound + Pause icon buttons (48dp touch targets)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IconButton(
-                        onClick = onToggleMusic,
-                        modifier = Modifier
-                            .testTag("hud_music_button")
-                            .clip(CircleShape)
-                            .background(SurfacePlum.copy(alpha = 0.86f))
-                            .border(1.5.dp, InkDark, CircleShape),
+                Spacer(Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Icon(
-                            imageVector = if (hud.musicEnabled) Icons.Rounded.MusicNote else Icons.Rounded.MusicOff,
-                            contentDescription = stringResource(R.string.label_music),
-                            tint = if (hud.musicEnabled) NexiCyan else CreamMuted,
+                        HudMeter(
+                            ratio = hpRatio,
+                            color = ChiliRed,
+                            label = "${hud.hp.toInt()}/${hud.maxHp.toInt()}",
+                            heightDp = 19,
                         )
-                    }
-                    IconButton(
-                        onClick = onToggleSound,
-                        modifier = Modifier
-                            .testTag("hud_sound_button")
-                            .clip(CircleShape)
-                            .background(SurfacePlum.copy(alpha = 0.86f))
-                            .border(1.5.dp, InkDark, CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = if (hud.soundEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
-                            contentDescription = stringResource(R.string.label_sound),
-                            tint = if (hud.soundEnabled) AmberGold else CreamMuted,
+                        HudMeter(
+                            ratio = (hud.xp / hud.xpToNext.coerceAtLeast(1f)).coerceIn(0f, 1f),
+                            color = LimeXp,
+                            label = "LV ${hud.level}",
+                            heightDp = 13,
                         )
+                        StatBadgesRow(hud = hud)
+                        BiomeBannerChip(hud = hud)
                     }
-                    IconButton(
-                        onClick = onPause,
-                        modifier = Modifier
-                            .testTag("pause_button")
-                            .clip(CircleShape)
-                            .background(SurfacePlum.copy(alpha = 0.86f))
-                            .border(1.5.dp, InkDark, CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Pause,
-                            contentDescription = stringResource(R.string.label_pause),
-                            tint = CreamParchment,
-                        )
-                    }
+
+                    minimapContent(
+                        Modifier.size(if (isNarrow) 72.dp else 84.dp),
+                    )
                 }
+
+                ActiveBuffsRow(hud = hud)
             }
 
             // Boss health bar (Wave 5, 10, ...)
@@ -346,38 +253,40 @@ fun GameHud(
                     Text(
                         text = hud.bossName,
                         color = AmberGold,
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     HudMeter(
                         ratio = hud.bossHpRatio,
                         color = Color(0xFFFF4D6D),
                         label = "${(hud.bossHpRatio * 100).toInt()}%",
-                        heightDp = 16,
-                        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(0.55f),
+                        heightDp = 15,
+                        modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth(if (isLandscape) 0.5f else 0.72f),
                     )
                 }
             }
 
-            // Combo banner (left aligned below HP/Gold so top-right minimap stays clear)
+            // Combo banner
             if (hud.combo >= 3) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(5.dp))
                 Box(
                     modifier = Modifier
                         .align(Alignment.Start)
                         .clip(RoundedCornerShape(10.dp))
                         .background(SurfacePlum.copy(alpha = 0.9f))
                         .border(2.dp, AmberGold, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
                 ) {
                     Text(
                         text = "x${hud.combo} BONK!",
                         color = AmberGold,
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
                     )
                 }
             }
 
-            // Live Toast banner (Warped, Trophy, Boss Wave)
+            // Live Toast banner (Warped, Trophy, Boss Wave, Mid-wave Event)
             AnimatedVisibility(
                 visible = hud.toastMessage != null,
                 enter = fadeIn() + slideInVertically { -it / 2 },
@@ -397,32 +306,58 @@ fun GameHud(
                         text = hud.toastMessage.orEmpty(),
                         color = AmberGold,
                         style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
 
             Spacer(Modifier.weight(1f))
 
-            // Bottom Row: Mini equipped weapon strip + Dual Ability Buttons (DASH + SLAM)
+            // Bottom Row: Scrollable equipped weapon strip + Ergonomic Dual Ability Buttons
+            val dashSize = if (isNarrow || isShort) 58 else 64
+            val slamSize = if (isNarrow || isShort) 72 else 80
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom,
             ) {
-                // Equipped Weapons mini strip
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    hud.weapons.forEach { w ->
-                        WeaponGlyphBadge(
-                            type = w.type,
-                            borderColor = w.rarity.color,
-                            modifier = Modifier.size(38.dp),
-                        )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (hud.relics.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            hud.relics.forEach { r ->
+                                RelicBadge(
+                                    relic = r,
+                                    modifier = Modifier.size(if (isNarrow) 26.dp else 28.dp),
+                                    iconSize = if (isNarrow) 15.dp else 16.dp,
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        hud.weapons.forEach { w ->
+                            WeaponGlyphBadge(
+                                type = w.type,
+                                borderColor = w.rarity.color,
+                                modifier = Modifier.size(if (isNarrow) 34.dp else 38.dp),
+                            )
+                        }
                     }
                 }
 
-                // Dual circular ability buttons: DASH (cyan) + SLAM (amber)
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isNarrow) 8.dp else 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     AbilityCircleButton(
@@ -430,7 +365,7 @@ fun GameHud(
                         icon = Icons.Rounded.DirectionsRun,
                         cooldownRatio = hud.dashCooldownRatio,
                         accent = NexiCyan,
-                        sizeDp = 64,
+                        sizeDp = dashSize,
                         onClick = onDash,
                         tag = "dash_button",
                     )
@@ -439,12 +374,303 @@ fun GameHud(
                         icon = upgradeIcon(hud.hero.abilityIconKey),
                         cooldownRatio = hud.slamCooldownRatio,
                         accent = Color(hud.hero.abilityColorHex),
-                        sizeDp = 80,
+                        sizeDp = slamSize,
                         onClick = onSlam,
                         tag = "slam_button",
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WaveClockCompactPill(
+    wave: Int,
+    clockText: String,
+    secsLeft: Int,
+    waveProg: Float,
+    threatMult: Float,
+) {
+    val threatColor = when {
+        threatMult >= 2.5f -> ChiliRed
+        threatMult >= 1.6f -> AmberGold
+        else -> NexiCyan
+    }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(SurfacePlum.copy(alpha = 0.92f))
+            .border(2.dp, AmberGold, RoundedCornerShape(14.dp))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "W$wave",
+                    color = AmberGold,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold, fontSize = 13.sp),
+                )
+                Text(
+                    text = clockText,
+                    color = if (secsLeft <= 10) ChiliRed else CreamParchment,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, fontSize = 16.sp),
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            Box(
+                modifier = Modifier
+                    .width(72.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(InkDark),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(waveProg)
+                        .height(4.dp)
+                        .background(AmberGold),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .testTag("hud_threat_pill")
+                .clip(CircleShape)
+                .background(InkDark.copy(alpha = 0.85f))
+                .border(1.dp, threatColor.copy(alpha = 0.7f), CircleShape)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Icon(Icons.Rounded.Whatshot, null, tint = threatColor, modifier = Modifier.size(11.dp))
+            Text(
+                text = "x${"%.1f".format(threatMult)}",
+                color = threatColor,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WaveClockBadge(
+    wave: Int,
+    clockText: String,
+    secsLeft: Int,
+    waveProg: Float,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF282047), SurfacePlum.copy(alpha = 0.94f)),
+                ),
+            )
+            .border(2.dp, AmberGold, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 5.dp),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "WAVE $wave",
+                color = AmberGold,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp),
+            )
+            Text(
+                text = clockText,
+                color = if (secsLeft <= 10) ChiliRed else CreamParchment,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.ExtraBold),
+            )
+            Spacer(Modifier.height(2.dp))
+            Box(
+                modifier = Modifier
+                    .width(64.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(InkDark),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(waveProg)
+                        .height(4.dp)
+                        .background(AmberGold),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BiomeAndThreatRow(hud: HudSnapshot) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xFF0C0F21).copy(alpha = 0.86f))
+                    .border(1.dp, NexiCyan.copy(alpha = 0.6f), CircleShape)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Icon(Icons.Rounded.Explore, null, tint = NexiCyan, modifier = Modifier.size(11.dp))
+                Text(
+                    text = hud.biomeName,
+                    color = NexiCyan,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                )
+            }
+            val threatColor = when {
+                hud.threatMult >= 2.5f -> ChiliRed
+                hud.threatMult >= 1.6f -> AmberGold
+                else -> NexiCyan
+            }
+            Row(
+                modifier = Modifier
+                    .testTag("hud_threat_pill")
+                    .clip(CircleShape)
+                    .background(Color(0xFF0C0F21).copy(alpha = 0.88f))
+                    .border(1.dp, threatColor.copy(alpha = 0.75f), CircleShape)
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Icon(Icons.Rounded.Whatshot, null, tint = threatColor, modifier = Modifier.size(11.dp))
+                Text(
+                    text = "x${"%.1f".format(hud.threatMult)}",
+                    color = threatColor,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                )
+            }
+        }
+        if (hud.biomePerk.isNotBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = hud.biomePerk,
+                color = CreamParchment.copy(alpha = 0.88f),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BiomeBannerChip(hud: HudSnapshot) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF0C0F21).copy(alpha = 0.84f))
+            .border(1.dp, NexiCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(Icons.Rounded.Explore, null, tint = NexiCyan, modifier = Modifier.size(12.dp))
+        Text(
+            text = if (hud.biomePerk.isNotBlank()) "${hud.biomeName} • ${hud.biomePerk}" else hud.biomeName,
+            color = CreamParchment,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun StatBadgesRow(hud: HudSnapshot) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StatBadge(icon = Icons.Rounded.MonetizationOn, value = "${hud.gold}", tint = AmberGold)
+        StatBadge(value = "KO ${hud.kills}", tint = CreamParchment)
+        if (hud.maxShield > 0) {
+            StatBadge(icon = Icons.Rounded.Shield, value = "${hud.shield}/${hud.maxShield}", tint = NexiCyan)
+        }
+    }
+}
+
+@Composable
+private fun ActiveBuffsRow(hud: HudSnapshot) {
+    if (hud.frenzyTimer <= 0f && hud.giantTimer <= 0f && hud.freezeTimer <= 0f) return
+    Spacer(Modifier.height(4.dp))
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (hud.frenzyTimer > 0f) {
+            StatBadge(icon = Icons.Rounded.Bolt, value = "FRENZY ${hud.frenzyTimer.toInt() + 1}s", tint = AmberGold)
+        }
+        if (hud.giantTimer > 0f) {
+            StatBadge(value = "GIANT ${hud.giantTimer.toInt() + 1}s", tint = Color(0xFFC084FC))
+        }
+        if (hud.freezeTimer > 0f) {
+            StatBadge(value = "FREEZE ${hud.freezeTimer.toInt() + 1}s", tint = NexiCyan)
+        }
+    }
+}
+
+@Composable
+private fun HudActionIcons(
+    hud: HudSnapshot,
+    onToggleMusic: () -> Unit,
+    onToggleSound: () -> Unit,
+    onPause: () -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        IconButton(
+            onClick = onToggleMusic,
+            modifier = Modifier
+                .testTag("hud_music_button")
+                .clip(CircleShape)
+                .background(SurfacePlum.copy(alpha = 0.86f))
+                .border(1.5.dp, InkDark, CircleShape),
+        ) {
+            Icon(
+                imageVector = if (hud.musicEnabled) Icons.Rounded.MusicNote else Icons.Rounded.MusicOff,
+                contentDescription = stringResource(R.string.label_music),
+                tint = if (hud.musicEnabled) NexiCyan else CreamMuted,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        IconButton(
+            onClick = onToggleSound,
+            modifier = Modifier
+                .testTag("hud_sound_button")
+                .clip(CircleShape)
+                .background(SurfacePlum.copy(alpha = 0.86f))
+                .border(1.5.dp, InkDark, CircleShape),
+        ) {
+            Icon(
+                imageVector = if (hud.soundEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                contentDescription = stringResource(R.string.label_sound),
+                tint = if (hud.soundEnabled) AmberGold else CreamMuted,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        IconButton(
+            onClick = onPause,
+            modifier = Modifier
+                .testTag("pause_button")
+                .clip(CircleShape)
+                .background(SurfacePlum.copy(alpha = 0.86f))
+                .border(1.5.dp, InkDark, CircleShape),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Pause,
+                contentDescription = stringResource(R.string.label_pause),
+                tint = CreamParchment,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
@@ -497,7 +723,7 @@ private fun HudMeter(
             text = label,
             color = CreamParchment,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.5.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
             ),
         )
@@ -515,14 +741,14 @@ private fun StatBadge(
             .clip(CircleShape)
             .background(SurfacePlum.copy(alpha = 0.88f))
             .border(1.5.dp, InkDark, CircleShape)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+            .padding(horizontal = 7.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         if (icon != null) {
-            Icon(icon, null, tint = tint, modifier = Modifier.size(13.dp))
+            Icon(icon, null, tint = tint, modifier = Modifier.size(12.dp))
         }
-        Text(text = value, color = tint, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp))
+        Text(text = value, color = tint, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp))
     }
 }
 
@@ -557,7 +783,6 @@ private fun AbilityCircleButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        // Cooldown sweep arc
         if (!ready) {
             Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
                 drawArc(
@@ -581,7 +806,7 @@ private fun AbilityCircleButton(
             Text(
                 text = label,
                 color = if (ready) accent else CreamMuted,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1,
             )
         }

@@ -235,6 +235,16 @@ data class ShopItemDef(
     val apply: (PlayerStats, Int) -> Pair<PlayerStats, Int>,
 )
 
+data class RelicDef(
+    val id: String,
+    val name: String,
+    val desc: String,
+    val rarity: Rarity,
+    val price: Int,
+    val iconKey: String,
+    val colorHex: Long,
+)
+
 sealed interface ShopOffer {
     val id: Int
     val price: Int
@@ -248,11 +258,21 @@ sealed interface ShopOffer {
         override val price: Int,
         override val purchased: Boolean = false,
         val canMerge: Boolean = false,
+        val purchaseCount: Int = 0,
     ) : ShopOffer
 
     data class ItemOffer(
         override val id: Int,
         val item: ShopItemDef,
+        override val price: Int,
+        override val rarity: Rarity,
+        override val purchased: Boolean = false,
+        val purchaseCount: Int = 0,
+    ) : ShopOffer
+
+    data class RelicOffer(
+        override val id: Int,
+        val relic: RelicDef,
         override val price: Int,
         override val rarity: Rarity,
         override val purchased: Boolean = false,
@@ -276,6 +296,16 @@ data class MonsterDef(
     val explodes: Boolean = false,
 )
 
+enum class EliteTrait(
+    val title: String,
+    val colorHex: Long,
+) {
+    BERSERKER("FRENZIED", 0xFFFF4D6DL),
+    FROSTBORN("FROSTBORN", 0xFF38BDF8L),
+    STORMLORD("STORMLORD", 0xFFFACC15L),
+    IRONCLAD("IRONCLAD", 0xFFA855F7L),
+}
+
 class Enemy(
     val id: Int,
     val def: MonsterDef,
@@ -287,15 +317,21 @@ class Enemy(
     val speed: Float,
     val isBoss: Boolean = false,
     val isElite: Boolean = false,
+    val eliteTrait: EliteTrait? = null,
     val isGoblin: Boolean = false,
     var vx: Float = 0f,
     var vz: Float = 0f,
     var flash: Float = 0f,
     var attackCd: Float = 1.6f,
+    var meleeAnimCd: Float = 0f,
+    var specialCd: Float = 3.2f,
     var freezeTimer: Float = 0f,
     var burnTimer: Float = 0f,
     var facing: Float = 0f,
     var walkPhase: Float = 0f,
+    var moveRatio: Float = 0f,
+    var attackAnim: Float = 0f,
+    var windupAnim: Float = 0f,
     var dead: Boolean = false,
 )
 
@@ -329,7 +365,7 @@ class Gem(
     var bobPhase: Float = 0f,
 )
 
-enum class PickupKind { HEAL, MAGNET, FRENZY, FREEZE, GIANT }
+enum class PickupKind { HEAL, MAGNET, FRENZY, FREEZE, GIANT, RELIC }
 
 class WorldPickup(
     var x: Float,
@@ -437,6 +473,7 @@ data class HudSnapshot(
     val bossName: String? = null,
     val bossHpRatio: Float = 0f,
     val weapons: List<WeaponInstance> = emptyList(),
+    val relics: List<RelicDef> = emptyList(),
     val stats: PlayerStats = PlayerStats(),
     val draftTitle: String = "LEVEL UP!",
     val draftSubtitle: String = "Choose 1 upgrade",

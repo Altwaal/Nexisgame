@@ -50,6 +50,11 @@ class GameEngine(
     var jumpPadCd = 0f
     var tpCd = 0f
     var walkPhase = 0f
+    var playerMoveBlend = 0f
+    var playerAttackTimer = 0f
+    var playerAttackAngle = 0f
+    var playerSlamAnim = 0f
+    private var stepDustTimer = 0f
 
     // Dual abilities: Hero Signature Ability & DASH
     var slamCd = 0f
@@ -78,6 +83,7 @@ class GameEngine(
     var runElapsedTime = 0f
     var spawnTimer = 0.25f
     var bossSpawned = false
+    var eliteWaveSpawned = false
     var midEventTriggered = false
     var fireHealTick = 0f
 
@@ -85,6 +91,33 @@ class GameEngine(
     var frenzyTimer = 0f
     var giantTimer = 0f
     var globalFreezeTimer = 0f
+
+    // Relic passive/active runtime state
+    val ownedRelics = ArrayList<RelicDef>()
+    var phoenixUsed = false
+    var stormRelicTimer = 2.0f
+    var meteorRelicTimer = 3.0f
+    var chaliceKillCounter = 0
+
+    fun hasRelic(id: String): Boolean = ownedRelics.any { it.id == id }
+
+    fun grantRelic(relic: RelicDef): Boolean {
+        if (hasRelic(relic.id)) return false
+        ownedRelics.add(relic)
+        when (relic.id) {
+            "clover" -> stats = stats.copy(luck = stats.luck + 0.30f)
+            "chalice" -> stats = stats.copy(lifeSteal = (stats.lifeSteal + 0.05f).coerceAtMost(0.40f))
+            "overclock" -> stats = stats.copy(slamCdMult = stats.slamCdMult * 0.80f, dashCdMult = stats.dashCdMult * 0.80f)
+            else -> Unit
+        }
+        if (ownedRelics.size >= 4) tryUnlockTrophy("relics")
+        soundEngine.play(SoundEngine.Sfx.SHRINE, 0.72f)
+        rings.add(ShockRing(playerX, playerZ, 4.4f, relic.colorHex, 0.38f, 0.38f))
+        spawnParticles(playerX, 1.2f, playerZ, relic.colorHex, 14)
+        showToast("RELIC: ${relic.name}!")
+        pushHudSnapshot()
+        return true
+    }
 
     fun currentWaveProgress(): Float {
         val dur = GameCatalog.waveDuration(wave).coerceAtLeast(1f)
@@ -103,6 +136,7 @@ class GameEngine(
     fun effectiveDmgMult(): Float {
         var m = stats.dmgMult
         if (currentBiomeName() == "Lava Foundry") m += 0.22f
+        if (hasRelic("titan_knuckle")) m += 0.18f
         if (giantTimer > 0f) m += 0.45f
         return m
     }
@@ -110,6 +144,7 @@ class GameEngine(
     fun effectiveAtkSpd(): Float {
         var a = stats.atkSpd
         if (currentBiomeName() == "Neon Arcade") a += 0.22f
+        if (hasRelic("overclock")) a += 0.14f
         if (frenzyTimer > 0f) a *= 1.85f
         return a
     }
@@ -124,11 +159,13 @@ class GameEngine(
     fun effectiveCritChance(): Float {
         var c = stats.critChance
         if (currentBiomeName() == "Crystal Cavern") c += 0.20f
+        if (hasRelic("clover")) c += 0.12f
         return c.coerceAtMost(0.95f)
     }
 
     fun effectiveAoe(): Float {
         var a = stats.aoe
+        if (hasRelic("titan_knuckle")) a *= 1.20f
         if (giantTimer > 0f) a *= 1.45f
         return a
     }
@@ -136,6 +173,7 @@ class GameEngine(
     fun effectiveKnockback(): Float {
         var k = stats.knockbackMult
         if (currentBiomeName() == "North Citadel") k += 0.20f
+        if (hasRelic("titan_knuckle")) k *= 1.35f
         if (giantTimer > 0f) k *= 1.60f
         return k
     }
@@ -143,20 +181,27 @@ class GameEngine(
     fun effectiveArmor(): Float {
         var a = stats.armor
         if (currentBiomeName() == "North Citadel") a += 0.20f
+        if (hasRelic("thorns")) a += 0.08f
         return a.coerceAtMost(0.80f)
     }
 
     fun effectiveMagnet(): Float {
         var m = stats.magnet
         if (currentBiomeName() == "Campfire Vault") m *= 1.15f
+        if (hasRelic("idol")) m *= 2.0f
         return m
     }
 
     fun effectiveXpMult(): Float =
-        stats.xpMult + if (currentBiomeName() == "Desert Oasis") 0.35f else 0f
+        stats.xpMult +
+            (if (currentBiomeName() == "Desert Oasis") 0.35f else 0f) +
+            (if (hasRelic("golden_crown")) 0.45f else 0f)
 
     fun effectiveGoldMult(): Float =
-        stats.goldMult + if (currentBiomeName() == "Desert Oasis") 0.35f else 0f
+        stats.goldMult +
+            (if (currentBiomeName() == "Desert Oasis") 0.35f else 0f) +
+            (if (hasRelic("idol")) 0.25f else 0f) +
+            (if (hasRelic("golden_crown")) 0.45f else 0f)
 
     fun effectiveCdMult(): Float =
         if (currentBiomeName() == "Neon Arcade") 0.85f else 1f
@@ -198,6 +243,8 @@ class GameEngine(
     var draftSubtitle = "Choose 1 upgrade"
     var draftChoices: List<UpgradeCard> = emptyList()
     var shopOffers: List<ShopOffer> = emptyList()
+    val shopItemPurchases = mutableMapOf<String, Int>()
+    val weaponPurchases = mutableMapOf<WeaponType, Int>()
 
     private var nextId = 1
     private var hudSyncTimer = 0f
@@ -286,6 +333,10 @@ class GameEngine(
         dashCd = 0f
         dashTimer = 0f
         speedBoostTimer = 0f
+        playerMoveBlend = 0f
+        playerAttackTimer = 0f
+        playerSlamAnim = 0f
+        stepDustTimer = 0f
         frenzyTimer = 0f
         giantTimer = 0f
         globalFreezeTimer = 0f
@@ -311,9 +362,16 @@ class GameEngine(
         moveInputZ = 0f
         draftChoices = emptyList()
         shopOffers = emptyList()
+        shopItemPurchases.clear()
+        weaponPurchases.clear()
 
         weapons.clear()
         weapons.add(WeaponInstance(allocId(), hero.startingWeapon, Rarity.COMMON))
+        ownedRelics.clear()
+        phoenixUsed = false
+        stormRelicTimer = 2.5f
+        meteorRelicTimer = 3.5f
+        chaliceKillCounter = 0
         startWave(1)
     }
 
@@ -322,6 +380,7 @@ class GameEngine(
         waveTime = GameCatalog.waveDuration(waveNum)
         spawnTimer = 0.25f
         bossSpawned = false
+        eliteWaveSpawned = false
         midEventTriggered = false
         soundEngine.isBossWave = waveNum % 5 == 0
         soundEngine.isPlayingMusic = true
@@ -384,11 +443,23 @@ class GameEngine(
         hurtTimer = max(hurtTimer, 0.24f)
         soundEngine.play(SoundEngine.Sfx.DASH, 0.6f)
         spawnParticles(playerX, 0.8f, playerZ, 0xFF38BDF8L, 8)
+        if (hasRelic("hourglass")) {
+            val r = 6.2f * effectiveAoe()
+            rings.add(ShockRing(playerX, playerZ, r, 0xFFA78BFAL, 0.34f, 0.34f))
+            enemies.forEach { e ->
+                if (!e.dead && hypot(e.x - playerX, e.z - playerZ) <= r + e.def.radius) {
+                    e.freezeTimer = max(e.freezeTimer, if (e.isBoss) 1.0f else 2.1f)
+                }
+            }
+        }
     }
 
     fun triggerSlam() {
         if (screen != GameScreen.PLAYING || slamCd > 0f) return
         slamCd = hero.abilityCd * stats.slamCdMult * effectiveCdMult()
+        playerAttackTimer = 1f
+        playerSlamAnim = 1f
+        playerAttackAngle = playerFacing
         val aoe = effectiveAoe()
         val dmgMult = effectiveDmgMult()
         val kbMult = effectiveKnockback()
@@ -603,7 +674,14 @@ class GameEngine(
         soundEngine.isPlayingMusic = false
         if (wave >= 10) tryUnlockTrophy("wave10")
         rerollCost = 5 + wave * 2
-        shopOffers = GameCatalog.generateShopOffers(weapons, ::allocId, rng)
+        shopOffers = GameCatalog.generateShopOffers(
+            weapons = weapons,
+            ownedRelicIds = ownedRelics.map { it.id }.toSet(),
+            itemPurchaseCounts = shopItemPurchases,
+            weaponPurchaseCounts = weaponPurchases,
+            nextOfferId = ::allocId,
+            rng = rng,
+        )
         screen = GameScreen.SHOP
         soundEngine.play(SoundEngine.Sfx.WAVE_CLEAR, 0.55f)
         pushHudSnapshot()
@@ -625,6 +703,7 @@ class GameEngine(
                     val evolvedRarity = weapons[mergeIdx].rarity.next()!!
                     weapons[mergeIdx] = WeaponInstance(allocId(), offer.weaponType, evolvedRarity)
                     gold -= offer.price
+                    weaponPurchases[offer.weaponType] = (weaponPurchases[offer.weaponType] ?: 0) + 1
                     if (evolvedRarity == Rarity.AWAKENED) {
                         tryUnlockTrophy("evolve")
                         showToast("EVOLVED: ${offer.weaponType.displayName}!")
@@ -632,6 +711,7 @@ class GameEngine(
                 } else if (weapons.size < GameCatalog.MAX_WEAPONS) {
                     weapons.add(WeaponInstance(allocId(), offer.weaponType, offer.rarity))
                     gold -= offer.price
+                    weaponPurchases[offer.weaponType] = (weaponPurchases[offer.weaponType] ?: 0) + 1
                 } else return
             }
             is ShopOffer.ItemOffer -> {
@@ -641,6 +721,12 @@ class GameEngine(
                 shield = newShield.coerceAtMost(stats.maxShield)
                 playerHp = min(stats.maxHp, playerHp + (stats.maxHp - prevMax).coerceAtLeast(0f))
                 gold -= offer.price
+                shopItemPurchases[offer.item.id] = (shopItemPurchases[offer.item.id] ?: 0) + 1
+            }
+            is ShopOffer.RelicOffer -> {
+                if (grantRelic(offer.relic)) {
+                    gold -= offer.price
+                } else return
             }
         }
         soundEngine.play(SoundEngine.Sfx.BUY, 0.6f)
@@ -648,9 +734,23 @@ class GameEngine(
             when {
                 i == idx && o is ShopOffer.WeaponOffer -> o.copy(purchased = true)
                 i == idx && o is ShopOffer.ItemOffer -> o.copy(purchased = true)
-                o is ShopOffer.WeaponOffer && !o.purchased -> o.copy(
-                    canMerge = weapons.any { it.type == o.weaponType && it.rarity == o.rarity && it.rarity.next() != null }
-                )
+                i == idx && o is ShopOffer.RelicOffer -> o.copy(purchased = true)
+                o is ShopOffer.WeaponOffer && !o.purchased -> {
+                    val newCount = weaponPurchases[o.weaponType] ?: 0
+                    val canMergeNow = weapons.any { it.type == o.weaponType && it.rarity == o.rarity && it.rarity.next() != null }
+                    o.copy(
+                        canMerge = canMergeNow,
+                        purchaseCount = newCount,
+                        price = GameCatalog.scaledWeaponPrice(o.weaponType, o.rarity, newCount),
+                    )
+                }
+                o is ShopOffer.ItemOffer && !o.purchased -> {
+                    val newCount = shopItemPurchases[o.item.id] ?: 0
+                    o.copy(
+                        purchaseCount = newCount,
+                        price = GameCatalog.scaledItemPrice(o.item, newCount),
+                    )
+                }
                 else -> o
             }
         }
@@ -661,7 +761,14 @@ class GameEngine(
         if (screen != GameScreen.SHOP || gold < rerollCost) return
         gold -= rerollCost
         rerollCost += 3
-        shopOffers = GameCatalog.generateShopOffers(weapons, ::allocId, rng)
+        shopOffers = GameCatalog.generateShopOffers(
+            weapons = weapons,
+            ownedRelicIds = ownedRelics.map { it.id }.toSet(),
+            itemPurchaseCounts = shopItemPurchases,
+            weaponPurchaseCounts = weaponPurchases,
+            nextOfferId = ::allocId,
+            rng = rng,
+        )
         soundEngine.play(SoundEngine.Sfx.CLICK, 0.5f)
         pushHudSnapshot()
     }
@@ -710,6 +817,14 @@ class GameEngine(
             spawnBoss()
         }
 
+        // Guaranteed Elite champion appearance ~16s into every wave (including Wave 1)
+        if (!eliteWaveSpawned && waveTime <= 44f) {
+            eliteWaveSpawned = true
+            val eliteDef = GameCatalog.pickEnemyDef(wave, rng)
+            spawnEnemy(eliteDef, forceElite = true)
+            showToast("ELITE ${eliteDef.name.uppercase()} APPROACHING!")
+        }
+
         // Mid-wave surprise event at 30s mark of each 1-minute wave
         if (!midEventTriggered && waveTime <= 30f) {
             midEventTriggered = true
@@ -718,6 +833,7 @@ class GameEngine(
 
         updatePlayer(dt)
         updateWeapons(dt)
+        updateRelics(dt)
         updateEnemies(dt)
         updateDangerZones(dt)
         updateProjectiles(dt)
@@ -776,10 +892,15 @@ class GameEngine(
     }
 
     private fun updatePlayer(dt: Float) {
+        if (playerAttackTimer > 0f) playerAttackTimer = (playerAttackTimer - dt * 3.8f).coerceAtLeast(0f)
+        if (playerSlamAnim > 0f) playerSlamAnim = (playerSlamAnim - dt * 2.6f).coerceAtLeast(0f)
+
         if (dashTimer > 0f) {
             dashTimer -= dt
             playerVx = dashDirX * 24f
             playerVz = dashDirZ * 24f
+            playerMoveBlend = 1f
+            walkPhase += dt * 18f
         } else {
             if (speedBoostTimer > 0f) speedBoostTimer -= dt
             val boostMult = if (speedBoostTimer > 0f) 1.42f else 1f
@@ -787,14 +908,34 @@ class GameEngine(
             if (mag > 0.08f) {
                 val ux = moveInputX / mag
                 val uz = moveInputZ / mag
-                val sp = effectiveMoveSpeed() * boostMult * mag.coerceAtMost(1f)
+                val clampedMag = mag.coerceAtMost(1f)
+                val sp = effectiveMoveSpeed() * boostMult * clampedMag
                 playerVx = ux * sp
                 playerVz = uz * sp
                 playerFacing = atan2(ux, uz)
-                walkPhase += dt * 12f * mag.coerceAtMost(1f) * boostMult
+                walkPhase += dt * 13.5f * clampedMag * boostMult
+                playerMoveBlend = (playerMoveBlend + dt * 9f).coerceAtMost(clampedMag)
+                stepDustTimer -= dt
+                if (stepDustTimer <= 0f && jumpTimer <= 0f) {
+                    stepDustTimer = if (boostMult > 1f) 0.13f else 0.19f
+                    particles.add(
+                        Particle(
+                            playerX - ux * 0.35f + (rng.nextFloat() - 0.5f) * 0.35f,
+                            0.12f,
+                            playerZ - uz * 0.35f + (rng.nextFloat() - 0.5f) * 0.35f,
+                            -ux * 1.4f,
+                            1.2f + rng.nextFloat() * 1.2f,
+                            -uz * 1.4f,
+                            0xFFCBD5E1L,
+                            0.24f,
+                            0.24f,
+                        )
+                    )
+                }
             } else {
                 playerVx *= 0.78f
                 playerVz *= 0.78f
+                playerMoveBlend = (playerMoveBlend - dt * 8f).coerceAtLeast(0f)
             }
         }
 
@@ -943,6 +1084,7 @@ class GameEngine(
             bossName = boss?.def?.name,
             bossHpRatio = if (boss != null) (boss.hp / boss.maxHp).coerceIn(0f, 1f) else 0f,
             weapons = weapons.toList(),
+            relics = ownedRelics.toList(),
             stats = stats,
             draftTitle = draftTitle,
             draftSubtitle = draftSubtitle,

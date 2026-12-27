@@ -32,6 +32,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.game.ArenaCanvas
 import com.example.game.GameScreen
 import com.example.game.GameViewModel
+import com.example.game.PlaygroundMinimap
 import com.example.ui.DraftOverlay
 import com.example.ui.EndRunOverlay
 import com.example.ui.GameHud
@@ -128,8 +129,8 @@ private fun NexisPlaygroundApp(vm: GameViewModel = viewModel()) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             // Reserve bottom-right corner for Dash / Signature Ability buttons
-                            val isButtonZone = down.position.x > size.width - 210.dp.toPx() &&
-                                down.position.y > size.height - 130.dp.toPx()
+                            val isButtonZone = down.position.x > size.width - 190.dp.toPx() &&
+                                down.position.y > size.height - 155.dp.toPx()
                             if (isButtonZone) return@awaitEachGesture
 
                             val origin = down.position
@@ -176,6 +177,7 @@ private fun NexisPlaygroundApp(vm: GameViewModel = viewModel()) {
                 hud = hud,
                 joyOrigin = joyOrigin,
                 joyKnob = joyKnob,
+                minimapContent = { mod -> PlaygroundMinimap(engine = engine, frameTick = frameTick, modifier = mod) },
                 onPause = { engine.pauseGame() },
                 onToggleSound = { vm.toggleSound() },
                 onToggleMusic = { vm.toggleMusic() },

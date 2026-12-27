@@ -3,6 +3,7 @@ package com.example.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -88,12 +89,13 @@ fun DraftOverlay(
                 .clip(RoundedCornerShape(24.dp))
                 .background(SurfacePlum)
                 .border(3.dp, accent, RoundedCornerShape(24.dp))
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(text = title, color = accent, style = MaterialTheme.typography.headlineMedium)
+            Text(text = title, color = accent, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
             Spacer(Modifier.height(2.dp))
-            Text(text = subtitle, color = CreamMuted, style = MaterialTheme.typography.bodyMedium)
+            Text(text = subtitle, color = CreamMuted, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             Spacer(Modifier.height(12.dp))
 
             if (isLandscape) {
@@ -308,33 +310,62 @@ fun ShopScreen(
                         MiniStat("SHD", "${hud.stats.maxShield}")
                     }
 
-                    Column {
-                        Text(
-                            text = "WEAPONS (${hud.weapons.size}/${GameCatalog.MAX_WEAPONS}) Tap=Sell",
-                            color = CreamMuted,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            hud.weapons.forEach { w ->
-                                Column(
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column {
+                            Text(
+                                text = "WEAPONS (${hud.weapons.size}/${GameCatalog.MAX_WEAPONS}) Tap=Sell",
+                                color = CreamMuted,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                hud.weapons.forEach { w ->
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("sell_weapon_${w.id}")
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(SurfacePlumElevated)
+                                            .border(2.dp, w.rarity.color, RoundedCornerShape(10.dp))
+                                            .clickable(enabled = hud.weapons.size > 1) { onSellWeapon(w.id) }
+                                            .padding(4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        WeaponGlyphBadge(w.type, w.rarity.color, Modifier.size(32.dp))
+                                        Text(w.rarity.label, color = w.rarity.color, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp))
+                                        if (hud.weapons.size > 1) {
+                                            Text("+${w.sellValue}", color = AmberGold, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (hud.relics.isNotEmpty()) {
+                            Column {
+                                Text(
+                                    text = "RELICS (${hud.relics.size}/${GameCatalog.allRelics.size})",
+                                    color = AmberGold,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Row(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("sell_weapon_${w.id}")
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(SurfacePlumElevated)
-                                        .border(2.dp, w.rarity.color, RoundedCornerShape(10.dp))
-                                        .clickable(enabled = hud.weapons.size > 1) { onSellWeapon(w.id) }
-                                        .padding(4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    WeaponGlyphBadge(w.type, w.rarity.color, Modifier.size(32.dp))
-                                    Text(w.rarity.label, color = w.rarity.color, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp))
-                                    if (hud.weapons.size > 1) {
-                                        Text("+${w.sellValue}", color = AmberGold, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp))
+                                    hud.relics.forEach { r ->
+                                        RelicBadge(relic = r, modifier = Modifier.size(30.dp), iconSize = 17.dp)
                                     }
                                 }
                             }
@@ -423,7 +454,12 @@ fun ShopScreen(
                     }
                     Spacer(Modifier.height(4.dp))
                     Text("EQUIPPED (${hud.weapons.size}/${GameCatalog.MAX_WEAPONS}) — Tap to Sell", color = CreamMuted, style = MaterialTheme.typography.labelSmall)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         hud.weapons.forEach { w ->
                             Column(
                                 modifier = Modifier
@@ -440,6 +476,40 @@ fun ShopScreen(
                                 Text(w.rarity.label, color = w.rarity.color, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp))
                                 if (hud.weapons.size > 1) {
                                     Text("+${w.sellValue}", color = AmberGold, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp))
+                                }
+                            }
+                        }
+                    }
+                    if (hud.relics.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "RELICS (${hud.relics.size}/${GameCatalog.allRelics.size})",
+                            color = AmberGold,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            hud.relics.forEach { r ->
+                                Column(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(SurfacePlumElevated)
+                                        .border(1.5.dp, Color(r.colorHex).copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    RelicBadge(relic = r, modifier = Modifier.size(28.dp), iconSize = 16.dp)
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = r.name,
+                                        color = CreamParchment,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                        maxLines = 1,
+                                    )
                                 }
                             }
                         }
@@ -495,6 +565,7 @@ private fun ShopOfferRow(
                 when {
                     isEvoMerge && !offer.purchased -> com.example.game.Rarity.AWAKENED.color
                     canMerge && !offer.purchased -> LimeXp
+                    offer is ShopOffer.RelicOffer && !offer.purchased -> Color(offer.relic.colorHex)
                     else -> offer.rarity.color.copy(alpha = if (offer.purchased) 0.3f else 0.9f)
                 },
                 RoundedCornerShape(14.dp),
@@ -514,6 +585,7 @@ private fun ShopOfferRow(
                             style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         val pillLabel = when {
                             isEvoMerge && !offer.purchased -> "EVOLVE!"
@@ -526,6 +598,9 @@ private fun ShopOfferRow(
                             else -> offer.rarity.color
                         }
                         RarityPill(pillLabel, pillColor)
+                        if (offer.purchaseCount > 0 && !offer.purchased) {
+                            RarityPill("x${offer.purchaseCount}", AmberGold)
+                        }
                     }
                     Text(
                         offer.weaponType.desc,
@@ -556,14 +631,47 @@ private fun ShopOfferRow(
                             style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         RarityPill(offer.rarity.label, offer.rarity.color)
+                        if (offer.purchaseCount > 0 && !offer.purchased) {
+                            RarityPill("x${offer.purchaseCount}", AmberGold)
+                        }
                     }
                     Text(
                         offer.item.desc,
                         color = LimeXp,
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            is ShopOffer.RelicOffer -> {
+                val relicColor = Color(offer.relic.colorHex)
+                RelicBadge(
+                    relic = offer.relic,
+                    modifier = Modifier.size(38.dp),
+                    iconSize = 20.dp,
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            offer.relic.name,
+                            color = CreamParchment,
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        RarityPill("RELIC", relicColor)
+                    }
+                    Text(
+                        offer.relic.desc,
+                        color = AmberGold,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -632,6 +740,26 @@ fun PauseOverlay(
                 MiniStat("KOs", "${hud.kills}")
                 MiniStat("GOLD", "${hud.gold}")
                 MiniStat("LVL", "${hud.level}")
+            }
+            if (hud.relics.isNotEmpty()) {
+                Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "RELICS (${hud.relics.size}/${GameCatalog.allRelics.size})",
+                        color = AmberGold,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    ) {
+                        hud.relics.forEach { r ->
+                            RelicBadge(relic = r, modifier = Modifier.size(32.dp), iconSize = 18.dp)
+                        }
+                    }
+                }
             }
             ComicButton(
                 text = stringResource(R.string.action_resume),
