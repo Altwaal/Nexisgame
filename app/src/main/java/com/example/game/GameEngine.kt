@@ -15,9 +15,10 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Core 100x100 world-unit simulation for Nexi's Playground:
- * 8 biomes, room walls, jump pads, campfires, teleporters, shrines,
- * dual Dash/Slam abilities, shield charges, 31 monsters, bosses, trophies & silver meta.
+ * Core world simulation for Nexi's Playground:
+ * Vampire Survivors-style weapon leveling (Lv 1..5) + paired passive evolutions (EVO / Lv 6),
+ * tight stat caps, smooth XP pacing, 8 biomes, room walls, jump pads, campfires, teleporters,
+ * shrines, dual Dash/Ability controls, 31 monsters, bosses, trophies, silver meta & PC input.
  */
 class GameEngine(
     internal val soundEngine: SoundEngine,
@@ -33,7 +34,7 @@ class GameEngine(
     var records: PlayerRecords = PlayerRecords()
     var stats: PlayerStats = hero.bonusStats
 
-    // Player physics state (world units -50..50)
+    // Player physics state (world units)
     var playerX = 0f
     var playerZ = 0f
     var playerVx = 0f
@@ -56,10 +57,13 @@ class GameEngine(
     var playerSlamAnim = 0f
     private var stepDustTimer = 0f
 
+    // Per-second lifesteal heal budget (prevents infinite facetanking in huge packs)
+    var lifeStealHealBudget = 0f
+
     // Dual abilities: Hero Signature Ability & DASH
     var slamCd = 0f
     var dashCd = 0f
-    val dashBaseCd = 2.2f
+    val dashBaseCd = 2.35f
     var dashTimer = 0f
     val dashDur = 0.17f
     var dashDirX = 0f
@@ -73,9 +77,14 @@ class GameEngine(
     var hitstopTimer = 0f
     var worldTime = 0f
 
-    // Input vector from virtual joystick (-1..1)
+    // Input vector from virtual joystick or PC keyboard (-1..1)
     var moveInputX = 0f
     var moveInputZ = 0f
+
+    // Optional PC mouse aim override
+    var aimOverrideActive = false
+    var aimDirX = 0f
+    var aimDirZ = 1f
 
     // Wave & progression
     var wave = 1
@@ -86,18 +95,26 @@ class GameEngine(
     var eliteWaveSpawned = false
     var midEventTriggered = false
     var fireHealTick = 0f
+    var magnetDropCd = 0f
+    var victoryAchieved = false
+    var isEndless = false
 
     // Temporary world power-up timers
     var frenzyTimer = 0f
     var giantTimer = 0f
     var globalFreezeTimer = 0f
 
+    // Passive Tomes (max 6 slots, Lv 1..5 each) & Telemetry
+    val ownedPassives = mutableMapOf<String, Int>()
+    val weaponDamageDealt = mutableMapOf<WeaponType, Float>()
+    var rerollsLeft = GameCatalog.BASE_REROLLS_PER_RUN
+
     // Relic passive/active runtime state
     val ownedRelics = ArrayList<RelicDef>()
     var phoenixUsed = false
-    var stormRelicTimer = 2.0f
-    var meteorRelicTimer = 3.0f
-    var gravityRelicTimer = 4.0f
+    var stormRelicTimer = 3.0f
+    var meteorRelicTimer = 4.5f
+    var gravityRelicTimer = 5.5f
     var venomRelicCd = 0f
     var prismRelicCd = 0f
     var chaliceKillCounter = 0
@@ -114,26 +131,32 @@ class GameEngine(
 
     fun hasRelic(id: String): Boolean = ownedRelics.any { it.id == id }
 
+    fun recordWeaponDamage(source: WeaponType?, amount: Float) {
+        if (source == null || amount <= 0f || !amount.isFinite()) return
+        weaponDamageDealt[source] = (weaponDamageDealt[source] ?: 0f) + amount
+    }
+
     fun grantRelic(relic: RelicDef): Boolean {
         if (hasRelic(relic.id)) return false
         ownedRelics.add(relic)
+        stats = GameCatalog.clampStats(
+            when (relic.id) {
+                "clover" -> stats.copy(luck = stats.luck + 0.14f)
+                "chalice" -> stats.copy(lifeSteal = stats.lifeSteal + 0.02f)
+                "overclock" -> stats.copy(slamCdMult = stats.slamCdMult * 0.90f, dashCdMult = stats.dashCdMult * 0.90f)
+                "blood_fang" -> stats.copy(critDmg = stats.critDmg + 0.18f)
+                "wind_anklet" -> stats.copy(dashCdMult = stats.dashCdMult * 0.88f)
+                "aegis_core" -> stats.copy(maxShield = stats.maxShield + 1)
+                "medkit" -> stats.copy(maxHp = stats.maxHp + 22f, hpRegen = stats.hpRegen + 1.0f)
+                "golden_dice" -> stats.copy(luck = stats.luck + 0.20f)
+                "sun_dial" -> stats.copy(slamCdMult = stats.slamCdMult * 0.92f)
+                else -> stats
+            }
+        )
         when (relic.id) {
-            "clover" -> stats = stats.copy(luck = stats.luck + 0.18f)
-            "chalice" -> stats = stats.copy(lifeSteal = (stats.lifeSteal + 0.03f).coerceAtMost(0.18f))
-            "overclock" -> stats = stats.copy(slamCdMult = stats.slamCdMult * 0.88f, dashCdMult = stats.dashCdMult * 0.88f)
-            "blood_fang" -> stats = stats.copy(critDmg = stats.critDmg + 0.25f)
-            "wind_anklet" -> stats = stats.copy(dashCdMult = stats.dashCdMult * 0.86f)
-            "aegis_core" -> {
-                stats = stats.copy(maxShield = stats.maxShield + 1)
-                shield += 1
-            }
-            "medkit" -> {
-                stats = stats.copy(maxHp = stats.maxHp + 25f, hpRegen = stats.hpRegen + 1.5f)
-                playerHp = min(stats.maxHp, playerHp + 25f)
-            }
-            "golden_dice" -> stats = stats.copy(luck = stats.luck + 0.25f)
-            "sun_dial" -> stats = stats.copy(slamCdMult = stats.slamCdMult * 0.90f)
-            else -> Unit
+            "aegis_core" -> shield = (shield + 1).coerceAtMost(stats.maxShield)
+            "medkit" -> playerHp = min(stats.maxHp, playerHp + 22f)
+            "golden_dice" -> rerollsLeft += 1
         }
         if (ownedRelics.size >= 4) tryUnlockTrophy("relics")
         soundEngine.play(SoundEngine.Sfx.SHRINE, 0.72f)
@@ -144,122 +167,209 @@ class GameEngine(
         return true
     }
 
+    fun upgradeOrAddWeapon(type: WeaponType): Boolean {
+        val idx = weapons.indexOfFirst { it.type == type }
+        return if (idx >= 0) {
+            val cur = weapons[idx]
+            if (cur.isEvolved || cur.level >= GameCatalog.MAX_BASE_WEAPON_LEVEL) return false
+            val nextLv = cur.level + 1
+            weapons[idx] = cur.copy(
+                level = nextLv,
+                rarity = Rarity.forWeaponLevel(nextLv, isEvolved = false),
+            )
+            addText(playerX, 2.5f, playerZ, "${type.displayName} Lv $nextLv!", type.accentHex, 18f)
+            showToast("${type.displayName} Lv $nextLv")
+            true
+        } else {
+            if (weapons.size >= GameCatalog.MAX_WEAPONS) return false
+            weapons.add(WeaponInstance(allocId(), type, Rarity.COMMON, level = 1, isEvolved = false))
+            weaponDamageDealt.putIfAbsent(type, 0f)
+            addText(playerX, 2.5f, playerZ, "NEW: ${type.displayName}!", type.accentHex, 18f)
+            showToast("NEW WEAPON: ${type.displayName}")
+            true
+        }
+    }
+
+    fun evolveWeapon(type: WeaponType): Boolean {
+        val idx = weapons.indexOfFirst { it.type == type && !it.isEvolved }
+        if (idx < 0) return false
+        val cur = weapons[idx]
+        val evo = GameCatalog.evolutionFor(type) ?: return false
+        weapons[idx] = cur.copy(
+            level = GameCatalog.EVOLVED_WEAPON_LEVEL,
+            isEvolved = true,
+            rarity = Rarity.AWAKENED,
+        )
+        tryUnlockTrophy("evolve")
+        rings.add(ShockRing(playerX, playerZ, 6.2f, 0xFFFF4D6DL, 0.55f, 0.55f))
+        spawnParticles(playerX, 1.4f, playerZ, 0xFFFFD43BL, 22)
+        shakeMag = max(shakeMag, 0.42f)
+        soundEngine.play(SoundEngine.Sfx.MEGABONK, 0.78f)
+        addText(playerX, 2.8f, playerZ, "EVO: ${evo.evolvedName}!", 0xFFFFD43BL, 21f)
+        showToast("★ EVOLVED: ${evo.evolvedName}!")
+        pushHudSnapshot()
+        return true
+    }
+
+    fun upgradeOrAddPassive(id: String): Boolean {
+        val def = GameCatalog.passiveDef(id) ?: return false
+        val curLv = ownedPassives[id] ?: 0
+        if (curLv == 0 && ownedPassives.size >= GameCatalog.MAX_PASSIVES) return false
+        if (curLv >= def.maxLevel) return false
+        val prevMax = stats.maxHp
+        ownedPassives[id] = curLv + 1
+        stats = GameCatalog.applyPassiveLevelUp(id, stats)
+        val hpGain = (stats.maxHp - prevMax).coerceAtLeast(0f)
+        if (hpGain > 0f) playerHp = min(stats.maxHp, playerHp + hpGain)
+        addText(playerX, 2.4f, playerZ, "${def.name} Lv ${curLv + 1}", def.colorHex, 17f)
+        showToast("${def.name} Lv ${curLv + 1}")
+        return true
+    }
+
+    fun buildEvolutionHints(): List<EvolutionHint> {
+        val relicIds = ownedRelics.map { it.id }.toSet()
+        return weapons.mapNotNull { w ->
+            val evo = GameCatalog.evolutionFor(w.type) ?: return@mapNotNull null
+            val pDef = GameCatalog.passiveDef(evo.passiveId) ?: return@mapNotNull null
+            val pLv = ownedPassives[pDef.id] ?: 0
+            val altOwned = evo.altRelicId != null && evo.altRelicId in relicIds
+            EvolutionHint(
+                weaponType = w.type,
+                weaponName = w.displayName,
+                weaponLevel = w.level,
+                evolvedName = evo.evolvedName,
+                passiveId = pDef.id,
+                passiveName = pDef.name,
+                passiveLevel = pLv,
+                isReady = GameCatalog.canEvolve(w, ownedPassives, relicIds),
+                isEvolved = w.isEvolved,
+                altRelicOwned = altOwned,
+            )
+        }
+    }
+
     fun currentWaveProgress(): Float {
         val dur = GameCatalog.waveDuration(wave).coerceAtLeast(1f)
         return (1f - (waveTime / dur)).coerceIn(0f, 1f)
     }
 
-    fun currentThreatMultiplier(): Float {
-        val waveIdx = (wave - 1).coerceAtLeast(0)
-        return 1f + waveIdx * 0.25f + (runElapsedTime / 90f) * 0.25f + currentWaveProgress() * 0.20f
-    }
+    fun currentThreatMultiplier(): Float =
+        GameCatalog.enemyHpMultiplier(wave, difficulty, currentWaveProgress(), runElapsedTime)
 
-    fun maxActiveEnemies(): Int = (70 + wave * 12).coerceAtMost(180)
+    fun maxActiveEnemies(): Int = (65 + wave * 11).coerceAtMost(165)
 
     fun currentBiomeName(): String = PlaygroundWorld.currentBiomeName(playerX, playerZ)
 
     fun effectiveDmgMult(): Float {
         var m = stats.dmgMult
         when (currentBiomeName()) {
-            "Lava Foundry" -> m += 0.14f
-            "Void Rift" -> m += 0.16f
+            "Lava Foundry" -> m += 0.10f
+            "Void Rift" -> m += 0.12f
         }
-        if (hasRelic("titan_knuckle")) m += 0.10f
-        if (giantTimer > 0f) m += 0.30f
-        return m
+        if (hasRelic("titan_knuckle")) m += 0.08f
+        if (giantTimer > 0f) m += 0.20f
+        return m.coerceAtMost(GameCatalog.MAX_DMG_MULT + 0.35f)
     }
 
     fun effectiveAtkSpd(): Float {
         var a = stats.atkSpd
-        if (currentBiomeName() == "Neon Arcade") a += 0.14f
-        if (hasRelic("overclock")) a += 0.08f
-        if (hasRelic("war_drum")) a += 0.06f
-        if (frenzyTimer > 0f) a *= 1.45f
-        return a.coerceAtMost(2.65f)
+        if (currentBiomeName() == "Neon Arcade") a += 0.10f
+        if (hasRelic("overclock")) a += 0.06f
+        if (hasRelic("war_drum")) a += 0.05f
+        if (frenzyTimer > 0f) a *= 1.30f
+        return a.coerceIn(0.6f, GameCatalog.MAX_ATK_SPD)
     }
 
     fun effectiveMoveSpeed(): Float {
         var s = stats.speed
         when (currentBiomeName()) {
-            "Campfire Vault" -> s *= 1.12f
-            "Solar Dunes" -> s *= 1.10f
+            "Campfire Vault" -> s *= 1.08f
+            "Solar Dunes" -> s *= 1.08f
         }
-        if (hasRelic("wind_anklet")) s *= 1.12f
-        if (frenzyTimer > 0f) s *= 1.18f
-        return s
+        if (hasRelic("wind_anklet")) s *= 1.09f
+        if (frenzyTimer > 0f) s *= 1.12f
+        return s.coerceIn(4.5f, GameCatalog.MAX_MOVE_SPEED)
     }
 
     fun effectiveCritChance(): Float {
         var c = stats.critChance
         when (currentBiomeName()) {
-            "Crystal Cavern" -> c += 0.12f
-            "Void Rift" -> c += 0.08f
+            "Crystal Cavern" -> c += 0.08f
+            "Void Rift" -> c += 0.06f
         }
-        if (hasRelic("clover")) c += 0.07f
-        return c.coerceAtMost(0.65f)
+        if (hasRelic("clover")) c += 0.05f
+        return c.coerceIn(0f, GameCatalog.MAX_CRIT_CHANCE)
     }
 
     fun effectiveAoe(): Float {
         var a = stats.aoe
-        if (hasRelic("titan_knuckle")) a *= 1.12f
-        if (giantTimer > 0f) a *= 1.28f
-        return a.coerceAtMost(1.85f)
+        if (hasRelic("titan_knuckle")) a *= 1.08f
+        if (giantTimer > 0f) a *= 1.18f
+        return a.coerceIn(0.75f, GameCatalog.MAX_AOE)
     }
 
     fun effectiveKnockback(): Float {
         var k = stats.knockbackMult
-        if (currentBiomeName() == "North Citadel") k += 0.15f
-        if (hasRelic("titan_knuckle")) k *= 1.22f
-        if (giantTimer > 0f) k *= 1.35f
-        return k
+        if (currentBiomeName() == "North Citadel") k += 0.12f
+        if (hasRelic("titan_knuckle")) k *= 1.15f
+        if (giantTimer > 0f) k *= 1.20f
+        return k.coerceIn(0.5f, GameCatalog.MAX_KNOCKBACK)
     }
 
     fun effectiveArmor(): Float {
         var a = stats.armor
         when (currentBiomeName()) {
-            "North Citadel" -> a += 0.12f
-            "Emerald Sanctum" -> a += 0.08f
+            "North Citadel" -> a += 0.08f
+            "Emerald Sanctum" -> a += 0.06f
         }
-        if (hasRelic("thorns")) a += 0.05f
-        return a.coerceAtMost(0.58f)
+        if (hasRelic("thorns")) a += 0.04f
+        return a.coerceIn(0f, GameCatalog.MAX_ARMOR)
     }
 
     fun effectiveMagnet(): Float {
         var m = stats.magnet
-        if (currentBiomeName() == "Campfire Vault") m *= 1.12f
-        if (hasRelic("idol")) m *= 1.50f
-        if (hasRelic("scholar_tome")) m *= 1.12f
-        return m
+        if (currentBiomeName() == "Campfire Vault") m *= 1.10f
+        if (hasRelic("idol")) m *= 1.35f
+        if (hasRelic("scholar_tome")) m *= 1.10f
+        return m.coerceIn(2.5f, GameCatalog.MAX_MAGNET)
     }
 
     fun effectiveXpMult(): Float =
-        stats.xpMult +
+        (stats.xpMult +
             (when (currentBiomeName()) {
-                "Desert Oasis" -> 0.20f
-                "Starlight Spire" -> 0.25f
+                "Desert Oasis" -> 0.15f
+                "Starlight Spire" -> 0.20f
                 else -> 0f
             }) +
-            (if (hasRelic("golden_crown")) 0.25f else 0f) +
-            (if (hasRelic("scholar_tome")) 0.20f else 0f)
+            (if (hasRelic("golden_crown")) 0.18f else 0f) +
+            (if (hasRelic("scholar_tome")) 0.16f else 0f))
+            .coerceIn(0.5f, 2.5f)
 
     fun effectiveGoldMult(): Float =
-        stats.goldMult +
+        (stats.goldMult +
             (when (currentBiomeName()) {
-                "Desert Oasis" -> 0.20f
-                "Solar Dunes" -> 0.25f
+                "Desert Oasis" -> 0.15f
+                "Solar Dunes" -> 0.20f
                 else -> 0f
             }) +
-            (if (hasRelic("idol")) 0.15f else 0f) +
-            (if (hasRelic("golden_crown")) 0.25f else 0f)
+            (if (hasRelic("idol")) 0.12f else 0f) +
+            (if (hasRelic("golden_crown")) 0.18f else 0f))
+            .coerceIn(0.5f, 2.75f)
 
     fun effectiveCdMult(): Float = when (currentBiomeName()) {
-        "Neon Arcade" -> 0.90f
-        "Starlight Spire" -> 0.88f
+        "Neon Arcade" -> 0.92f
+        "Starlight Spire" -> 0.90f
         else -> 1f
-    }
+    }.coerceAtLeast(GameCatalog.MIN_COOLDOWN_MULT)
+
+    fun effectiveSlamCd(): Float =
+        hero.abilityCd * (stats.slamCdMult * effectiveCdMult()).coerceAtLeast(GameCatalog.MIN_COOLDOWN_MULT)
+
+    fun effectiveDashCd(): Float =
+        dashBaseCd * (stats.dashCdMult * effectiveCdMult()).coerceAtLeast(GameCatalog.MIN_COOLDOWN_MULT)
 
     var xp = 0f
-    var xpToNext = 46f
+    var xpToNext = GameCatalog.xpRequiredForLevel(1)
     var level = 1
     var pendingLevels = 0
     var pendingShrine = false
@@ -272,6 +382,7 @@ class GameEngine(
     var comboTimer = 0f
     var rerollCost = 5
     var silverEarnedLastRun = 0
+    private var silverAwardedSoFar = 0
     var newRecord = false
     var runRecorded = false
 
@@ -327,6 +438,80 @@ class GameEngine(
         pushHudSnapshot()
     }
 
+    fun setMoveInput(x: Float, z: Float) {
+        if (!x.isFinite() || !z.isFinite()) {
+            moveInputX = 0f
+            moveInputZ = 0f
+            return
+        }
+        val mag = hypot(x, z)
+        if (mag > 1f) {
+            moveInputX = x / mag
+            moveInputZ = z / mag
+        } else {
+            moveInputX = x
+            moveInputZ = z
+        }
+    }
+
+    fun setAimDirection(dx: Float, dz: Float) {
+        if (!dx.isFinite() || !dz.isFinite()) return
+        val mag = hypot(dx, dz)
+        if (mag < 0.05f) return
+        aimDirX = dx / mag
+        aimDirZ = dz / mag
+        aimOverrideActive = true
+    }
+
+    fun clearAimOverride() {
+        aimOverrideActive = false
+    }
+
+    fun togglePause() {
+        when (screen) {
+            GameScreen.PLAYING -> pauseGame()
+            GameScreen.PAUSED -> resumeGame()
+            else -> Unit
+        }
+    }
+
+    fun triggerAbility() = triggerSlam()
+
+    fun chooseDraftCard(index: Int) {
+        val card = draftChoices.getOrNull(index) ?: return
+        selectDraftCard(card)
+    }
+
+    fun rerollDraft() {
+        if (screen != GameScreen.LEVEL_UP || rerollsLeft <= 0) return
+        rerollsLeft--
+        val prevIds = draftChoices.map { it.id }.toSet()
+        draftChoices = GameCatalog.buildLevelUpDraft(
+            weapons = weapons,
+            ownedPassives = ownedPassives,
+            ownedRelicIds = ownedRelics.map { it.id }.toSet(),
+            rng = rng,
+            excludeIds = prevIds,
+        )
+        soundEngine.play(SoundEngine.Sfx.CLICK, 0.55f)
+        showToast("Rerolled! ($rerollsLeft left)")
+        pushHudSnapshot()
+    }
+
+    fun buyShopOfferByIndex(index: Int) {
+        val offer = shopOffers.getOrNull(index) ?: return
+        buyShopOffer(offer.id)
+    }
+
+    fun nextWaveFromShop() = startNextWaveFromShop()
+
+    fun continueEndless() {
+        if (screen != GameScreen.VICTORY) return
+        isEndless = true
+        runRecorded = false
+        startWave(wave + 1)
+    }
+
     fun toggleSound(): Boolean {
         val next = !soundEngine.enabled
         soundEngine.enabled = next
@@ -370,15 +555,18 @@ class GameEngine(
     fun startNewRun(selectedHero: HeroType = hero) {
         hero = selectedHero
         val base = hero.bonusStats
-        stats = base.copy(
-            maxHp = base.maxHp * (1f + records.metaHp * 0.08f),
-            speed = base.speed * (1f + records.metaSpd * 0.05f),
-            dmgMult = base.dmgMult + records.metaDmg * 0.06f,
-            goldMult = base.goldMult + records.metaGold * 0.10f,
+        stats = GameCatalog.clampStats(
+            base.copy(
+                maxHp = base.maxHp * (1f + records.metaHp * 0.08f),
+                speed = base.speed * (1f + records.metaSpd * 0.04f),
+                dmgMult = base.dmgMult + records.metaDmg * 0.05f,
+                goldMult = base.goldMult + records.metaGold * 0.08f,
+            )
         )
         playerHp = stats.maxHp
         shield = stats.maxShield
         shieldTimer = 0f
+        lifeStealHealBudget = stats.maxHp * GameCatalog.MAX_LIFESTEAL_HEAL_PER_SEC_RATIO
         playerX = 0f
         playerZ = 0f
         playerVx = 0f
@@ -401,12 +589,13 @@ class GameEngine(
         frenzyTimer = 0f
         giantTimer = 0f
         globalFreezeTimer = 0f
+        magnetDropCd = 0f
         shakeMag = 0f
         hitstopTimer = 0f
         wave = 1
         runElapsedTime = 0f
         xp = 0f
-        xpToNext = 46f
+        xpToNext = GameCatalog.xpRequiredForLevel(1)
         level = 1
         pendingLevels = 0
         pendingShrine = false
@@ -416,23 +605,33 @@ class GameEngine(
         maxCombo = 0
         comboTimer = 0f
         rerollCost = 5
+        rerollsLeft = GameCatalog.BASE_REROLLS_PER_RUN +
+            (if (hero.bonusStats.luck >= 0.15f) 1 else 0) +
+            (if (records.metaGold >= 3) 1 else 0)
         silverEarnedLastRun = 0
+        silverAwardedSoFar = 0
         newRecord = false
         runRecorded = false
+        victoryAchieved = false
+        isEndless = false
         moveInputX = 0f
         moveInputZ = 0f
+        aimOverrideActive = false
         draftChoices = emptyList()
         shopOffers = emptyList()
         shopItemPurchases.clear()
         weaponPurchases.clear()
+        ownedPassives.clear()
+        weaponDamageDealt.clear()
 
         weapons.clear()
-        weapons.add(WeaponInstance(allocId(), hero.startingWeapon, Rarity.COMMON))
+        weapons.add(WeaponInstance(allocId(), hero.startingWeapon, Rarity.COMMON, level = 1, isEvolved = false))
+        weaponDamageDealt[hero.startingWeapon] = 0f
         ownedRelics.clear()
         phoenixUsed = false
-        stormRelicTimer = 2.5f
-        meteorRelicTimer = 3.5f
-        gravityRelicTimer = 4.5f
+        stormRelicTimer = 3.0f
+        meteorRelicTimer = 4.5f
+        gravityRelicTimer = 5.5f
         venomRelicCd = 0f
         prismRelicCd = 0f
         chaliceKillCounter = 0
@@ -446,7 +645,7 @@ class GameEngine(
         wave = waveNum
         waveTime = GameCatalog.waveDuration(waveNum)
         val newQuota = GameCatalog.waveSpawnCount(waveNum)
-        spawnTimer = 0.25f
+        spawnTimer = 0.28f
         bossSpawned = false
         eliteWaveSpawned = false
         midEventTriggered = false
@@ -454,7 +653,6 @@ class GameEngine(
         soundEngine.isPlayingMusic = true
 
         if (carryOver) {
-            // Keep surviving enemies, projectiles, gems, pickups, crates, and shrine from the old wave
             wavePendingSpawns += newQuota
             if (crates.size < 12) spawnAdditionalCrates(8)
         } else {
@@ -472,23 +670,20 @@ class GameEngine(
             spawnShrine()
         }
 
-        // Immediate opening burst so combat starts intensely (or reinforces remaining old-wave foes)
         val alive = enemies.count { !it.dead }
         val roomLeft = (maxActiveEnemies() - alive).coerceAtLeast(0)
-        val initialPack = (10 + (waveNum - 1).coerceAtMost(8)).coerceAtMost(wavePendingSpawns).coerceAtMost(roomLeft)
+        val initialPack = (8 + (waveNum - 1).coerceAtMost(8)).coerceAtMost(wavePendingSpawns).coerceAtMost(roomLeft)
         repeat(initialPack) {
             spawnEnemy(GameCatalog.pickEnemyDef(waveNum, rng))
             wavePendingSpawns--
         }
 
-        // Drop gates & expand the world every 5 waves all the way to Wave 1000!
         val newTier = PlaygroundWorld.expansionTier(waveNum)
         val expandedTier = newTier > unlockedTier
         if (expandedTier) {
             val prevTier = unlockedTier
             val prevHalf = if (prevTier <= 1) PlaygroundWorld.BASE_HALF else PlaygroundWorld.BASE_HALF + (prevTier - 1) * PlaygroundWorld.RING_STEP
             val ringCol = PlaygroundWorld.gateColorForTier(newTier)
-            // Enqueue the exact gates that just opened for the collapsing gate-drop animation
             if (newTier == 1) {
                 PlaygroundWorld.sealedBarriers.forEach { g ->
                     droppingGates.add(DroppingGate(g, 1.65f, 1.65f))
@@ -502,7 +697,6 @@ class GameEngine(
                 PlaygroundWorld.outerFrontierGates(prevWave).forEach { g ->
                     droppingGates.add(DroppingGate(g, 1.80f, 1.80f))
                 }
-                // Extra spark bursts at the 4 cardinal gate openings
                 listOf(
                     0f to -prevHalf,
                     0f to prevHalf,
@@ -526,19 +720,17 @@ class GameEngine(
                     }
             } else {
                 val chestDist = prevHalf + PlaygroundWorld.RING_STEP * 0.5f
-                val spots = listOf(
+                listOf(
                     0f to -chestDist,
                     0f to chestDist,
                     -chestDist to 0f,
                     chestDist to 0f,
-                )
-                spots.forEach { (cx, cz) ->
+                ).forEach { (cx, cz) ->
                     crates.add(Crate(allocId(), cx, cz, 26f + newTier * 2f, isChest = true))
                     rings.add(ShockRing(cx, cz, 10.5f, ringCol, 0.75f, 0.75f))
                     spawnParticles(cx, 1.4f, cz, ringCol, 16)
                 }
             }
-            // Keep crate count bounded during marathon runs
             while (crates.size > 60) {
                 val idx = crates.indexOfFirst { !it.isChest }
                 if (idx >= 0) crates.removeAt(idx) else break
@@ -549,7 +741,7 @@ class GameEngine(
         }
 
         if (hasRelic("war_drum")) {
-            frenzyTimer = max(frenzyTimer, 2.0f)
+            frenzyTimer = max(frenzyTimer, 1.5f)
             rings.add(ShockRing(playerX, playerZ, 5.2f, 0xFFF59E0BL, 0.35f, 0.35f))
         }
 
@@ -563,6 +755,7 @@ class GameEngine(
             carryOver && wave % 5 == 0 -> showToast("TIME UP! BOSS WAVE $wave (+$newQuota)!")
             carryOver -> showToast("TIME UP! WAVE $wave OVERFLOW (+$newQuota)!")
             wave % 5 == 0 -> showToast("BOSS WAVE $wave! ($newQuota FOES)")
+            isEndless -> showToast("ENDLESS WAVE $wave!")
             else -> showToast("WAVE $wave — $newQuota FOES!")
         }
         pushHudSnapshot()
@@ -612,28 +805,28 @@ class GameEngine(
             dashDirZ = cos(playerFacing)
         }
         dashTimer = dashDur
-        dashCd = dashBaseCd * stats.dashCdMult * effectiveCdMult()
+        dashCd = effectiveDashCd()
         hurtTimer = max(hurtTimer, 0.24f)
         soundEngine.play(SoundEngine.Sfx.DASH, 0.6f)
         spawnParticles(playerX, 0.8f, playerZ, 0xFF38BDF8L, 8)
         if (hasRelic("hourglass")) {
-            val r = 6.2f * effectiveAoe()
+            val r = 5.4f * effectiveAoe()
             rings.add(ShockRing(playerX, playerZ, r, 0xFFA78BFAL, 0.34f, 0.34f))
             enemies.forEach { e ->
                 if (!e.dead && hypot(e.x - playerX, e.z - playerZ) <= r + e.def.radius) {
-                    e.freezeTimer = max(e.freezeTimer, if (e.isBoss) 1.0f else 2.1f)
+                    e.freezeTimer = max(e.freezeTimer, if (e.isBoss) 0.7f else 1.5f)
                 }
             }
         }
         if (hasRelic("ember_boots")) {
-            val r = 4.2f * effectiveAoe()
-            val dmg = (18f + wave * 4f) * effectiveDmgMult()
+            val r = 3.8f * effectiveAoe()
+            val dmg = (14f + wave * 3f) * effectiveDmgMult()
             rings.add(ShockRing(playerX, playerZ, r, 0xFFF97316L, 0.36f, 0.36f))
             spawnParticles(playerX, 0.7f, playerZ, 0xFFFB923CL, 14)
             soundEngine.play(SoundEngine.Sfx.FIRE, 0.45f)
             enemies.toList().forEach { e ->
                 if (!e.dead && hypot(e.x - playerX, e.z - playerZ) <= r + e.def.radius) {
-                    hitEnemy(e, dmg, 9f, atan2(e.x - playerX, e.z - playerZ))
+                    hitEnemy(e, dmg, 7f, atan2(e.x - playerX, e.z - playerZ))
                 }
             }
         }
@@ -641,29 +834,28 @@ class GameEngine(
 
     fun triggerSlam() {
         if (screen != GameScreen.PLAYING || slamCd > 0f) return
-        slamCd = hero.abilityCd * stats.slamCdMult * effectiveCdMult()
+        slamCd = effectiveSlamCd()
         playerAttackTimer = 1f
         playerSlamAnim = 1f
-        playerAttackAngle = playerFacing
+        playerAttackAngle = if (aimOverrideActive) atan2(aimDirX, aimDirZ) else playerFacing
         val aoe = effectiveAoe()
         val dmgMult = effectiveDmgMult()
         val kbMult = effectiveKnockback()
         when (hero) {
             HeroType.SPUD -> {
-                // BONK SLAM: heavy shockwave + 5 chain lightning bolts
-                val range = 4.5f * aoe
-                val dmg = 32f * dmgMult
-                val kb = 18f * kbMult
+                val range = 4.3f * aoe
+                val dmg = 26f * dmgMult
+                val kb = 16f * kbMult
                 rings.add(ShockRing(playerX, playerZ, range, hero.abilityColorHex, 0.38f, 0.38f))
                 spawnParticles(playerX, 0.7f, playerZ, hero.abilityColorHex, 16)
-                shakeMag = max(shakeMag, 0.45f)
-                hitstopTimer = max(hitstopTimer, 0.025f)
+                shakeMag = max(shakeMag, 0.40f)
+                hitstopTimer = max(hitstopTimer, 0.022f)
                 soundEngine.play(SoundEngine.Sfx.MEGABONK, 0.78f)
                 var linked = 0
                 for (e in enemies.toList()) {
                     if (e.dead) continue
                     if (hypot(e.x - playerX, e.z - playerZ) < range + e.def.radius) {
-                        hitEnemy(e, dmg, kb, atan2(e.x - playerX, e.z - playerZ))
+                        hitEnemy(e, dmg, kb, atan2(e.x - playerX, e.z - playerZ), hero.startingWeapon)
                         if (linked < 5) {
                             bolts.add(LightningBolt(playerX, playerZ, e.x, e.z, 0xFF38BDF8L))
                             linked++
@@ -673,65 +865,63 @@ class GameEngine(
                 for (c in crates.toList()) {
                     if (hypot(c.x - playerX, c.z - playerZ) < range + 0.72f) damageCrate(c, dmg)
                 }
-                addText(playerX, 2.3f, playerZ, if (linked >= 2) "BONK x$linked!" else "BONK SLAM!", 0xFFFFE066L, 20f)
+                addText(playerX, 2.3f, playerZ, if (linked >= 2) "BONK x$linked!" else "BONK SLAM!", 0xFFFFE066L, 19f)
             }
 
             HeroType.CALCIUM -> {
-                // BONE NOVA: 12-bone piercing ring + 1.5s speed surge
-                val dmg = 19f * dmgMult
-                val kb = 6f * kbMult
+                val dmg = 14f * dmgMult
+                val kb = 5.5f * kbMult
                 val count = 12
                 for (i in 0 until count) {
-                    val a = (i.toFloat() / count) * (2f * PI.toFloat()) + playerFacing
+                    val a = (i.toFloat() / count) * (2f * PI.toFloat()) + playerAttackAngle
                     projectiles.add(
                         Projectile(
                             playerX, playerZ, sin(a) * 18.5f, cos(a) * 18.5f,
-                            dmg, kb, false, 0xFFE2E8F0L, 12.0f * aoe, life = 1.05f
+                            dmg, kb, false, 0xFFE2E8F0L, 11.5f * aoe, life = 1.0f,
+                            sourceWeapon = hero.startingWeapon,
                         )
                     )
                 }
-                speedBoostTimer = 1.5f
-                rings.add(ShockRing(playerX, playerZ, 3.2f, 0xFFE2E8F0L, 0.28f, 0.28f))
+                speedBoostTimer = 1.4f
+                rings.add(ShockRing(playerX, playerZ, 3.0f, 0xFFE2E8F0L, 0.28f, 0.28f))
                 spawnParticles(playerX, 0.9f, playerZ, 0xFFE2E8F0L, 12)
                 soundEngine.play(SoundEngine.Sfx.SHOTGUN, 0.65f)
-                shakeMag = max(shakeMag, 0.22f)
-                addText(playerX, 2.3f, playerZ, "BONE NOVA!", 0xFFE2E8F0L, 19f)
+                shakeMag = max(shakeMag, 0.20f)
+                addText(playerX, 2.3f, playerZ, "BONE NOVA!", 0xFFE2E8F0L, 18f)
             }
 
             HeroType.MEGACHAD -> {
-                // AEGIS ROAR: +1 Shield (over-shield allowed), 8% heal, big knockback & brief invuln
-                val range = 5.2f * aoe
-                val dmg = 20f * dmgMult
-                val kb = 24f * kbMult
+                val range = 4.9f * aoe
+                val dmg = 16f * dmgMult
+                val kb = 20f * kbMult
                 shield = min(stats.maxShield + 1, shield + 1)
-                val healAmt = stats.maxHp * 0.08f
+                val healAmt = stats.maxHp * 0.07f
                 playerHp = min(stats.maxHp, playerHp + healAmt)
-                hurtTimer = max(hurtTimer, 0.55f)
+                hurtTimer = max(hurtTimer, 0.50f)
                 rings.add(ShockRing(playerX, playerZ, range, 0xFF38BDF8L, 0.45f, 0.45f))
                 spawnParticles(playerX, 0.9f, playerZ, 0xFF38BDF8L, 18)
-                shakeMag = max(shakeMag, 0.35f)
+                shakeMag = max(shakeMag, 0.32f)
                 soundEngine.play(SoundEngine.Sfx.SHRINE, 0.72f)
                 for (e in enemies.toList()) {
                     if (!e.dead && hypot(e.x - playerX, e.z - playerZ) < range + e.def.radius) {
-                        hitEnemy(e, dmg, kb, atan2(e.x - playerX, e.z - playerZ))
+                        hitEnemy(e, dmg, kb, atan2(e.x - playerX, e.z - playerZ), hero.startingWeapon)
                     }
                 }
                 for (c in crates.toList()) {
                     if (hypot(c.x - playerX, c.z - playerZ) < range + 0.72f) damageCrate(c, dmg)
                 }
-                addText(playerX, 2.3f, playerZ, "AEGIS +${healAmt.toInt()} HP!", 0xFF38BDF8L, 19f)
+                addText(playerX, 2.3f, playerZ, "AEGIS +${healAmt.toInt()} HP!", 0xFF38BDF8L, 18f)
             }
 
             HeroType.FOX -> {
-                // FLURRY: 4 returning boomerangs fanned toward nearest enemies
-                val dmg = 24f * dmgMult
-                val kb = 8f * kbMult
+                val dmg = 17f * dmgMult
+                val kb = 7f * kbMult
                 val nearest = enemies.filter { !it.dead }
                     .sortedBy { hypot(it.x - playerX, it.z - playerZ) }
                     .take(4)
                 val baseAng = if (nearest.isNotEmpty()) {
                     atan2(nearest.first().x - playerX, nearest.first().z - playerZ)
-                } else playerFacing
+                } else playerAttackAngle
                 for (i in 0 until 4) {
                     val a = if (i < nearest.size) {
                         atan2(nearest[i].x - playerX, nearest[i].z - playerZ)
@@ -741,31 +931,31 @@ class GameEngine(
                     projectiles.add(
                         Projectile(
                             playerX, playerZ, sin(a) * 16.5f, cos(a) * 16.5f,
-                            dmg, kb, false, 0xFFFB923CL, 11.5f * aoe, life = 3.0f, isBoomerang = true
+                            dmg, kb, false, 0xFFFB923CL, 11.0f * aoe, life = 2.8f,
+                            isBoomerang = true, pierceLeft = 99, sourceWeapon = hero.startingWeapon,
                         )
                     )
                 }
-                hurtTimer = max(hurtTimer, 0.3f)
+                hurtTimer = max(hurtTimer, 0.28f)
                 rings.add(ShockRing(playerX, playerZ, 2.6f, 0xFFFB923CL, 0.25f, 0.25f))
                 spawnParticles(playerX, 0.8f, playerZ, 0xFFFB923CL, 12)
                 soundEngine.play(SoundEngine.Sfx.DASH, 0.65f)
-                addText(playerX, 2.3f, playerZ, "FLURRY x4!", 0xFFFB923CL, 19f)
+                addText(playerX, 2.3f, playerZ, "FLURRY x4!", 0xFFFB923CL, 18f)
             }
 
             HeroType.AMOG -> {
-                // BLOOD DRAIN: crimson siphon tendrils hitting nearby foes & healing modestly
-                val range = 5.0f * aoe
-                val dmg = 28f * dmgMult
-                val kb = 10f * kbMult
+                val range = 4.6f * aoe
+                val dmg = 21f * dmgMult
+                val kb = 9f * kbMult
                 rings.add(ShockRing(playerX, playerZ, range, 0xFFFF4D6DL, 0.42f, 0.42f))
                 spawnParticles(playerX, 0.8f, playerZ, 0xFFFF4D6DL, 16)
                 soundEngine.play(SoundEngine.Sfx.FIRE, 0.72f)
-                shakeMag = max(shakeMag, 0.3f)
+                shakeMag = max(shakeMag, 0.28f)
                 var drained = 0
                 for (e in enemies.toList()) {
                     if (e.dead) continue
                     if (hypot(e.x - playerX, e.z - playerZ) < range + e.def.radius) {
-                        hitEnemy(e, dmg, kb, atan2(e.x - playerX, e.z - playerZ))
+                        hitEnemy(e, dmg, kb, atan2(e.x - playerX, e.z - playerZ), hero.startingWeapon)
                         bolts.add(LightningBolt(e.x, e.z, playerX, playerZ, 0xFFFF4D6DL, 0.28f, 0.28f))
                         drained++
                     }
@@ -773,23 +963,23 @@ class GameEngine(
                 for (c in crates.toList()) {
                     if (hypot(c.x - playerX, c.z - playerZ) < range + 0.72f) damageCrate(c, dmg)
                 }
-                val healAmt = (drained * 3.5f).coerceAtMost(stats.maxHp * 0.18f)
+                val healAmt = (drained * 2.5f).coerceAtMost(stats.maxHp * 0.14f)
                 if (healAmt > 0f) playerHp = min(stats.maxHp, playerHp + healAmt)
                 addText(
                     playerX, 2.3f, playerZ,
                     if (healAmt > 0f) "SIPHON +${healAmt.toInt()} HP!" else "BLOOD NOVA!",
-                    0xFFFF4D6DL, 19f,
+                    0xFFFF4D6DL, 18f,
                 )
             }
         }
         if (hasRelic("sun_dial")) {
-            val sunRange = 5.5f * aoe
-            val sunDmg = (20f + wave * 6f) * dmgMult
-            rings.add(ShockRing(playerX, playerZ, sunRange, 0xFFFBBF24L, 0.46f, 0.46f))
-            spawnParticles(playerX, 1.0f, playerZ, 0xFFFDE047L, 14)
+            val sunRange = 4.8f * aoe
+            val sunDmg = (14f + wave * 4f) * dmgMult
+            rings.add(ShockRing(playerX, playerZ, sunRange, 0xFFFBBF24L, 0.44f, 0.44f))
+            spawnParticles(playerX, 1.0f, playerZ, 0xFFFDE047L, 12)
             for (e in enemies.toList()) {
                 if (!e.dead && hypot(e.x - playerX, e.z - playerZ) <= sunRange + e.def.radius) {
-                    hitEnemy(e, sunDmg, 11f * kbMult, atan2(e.x - playerX, e.z - playerZ))
+                    hitEnemy(e, sunDmg, 9f * kbMult, atan2(e.x - playerX, e.z - playerZ))
                 }
             }
         }
@@ -816,6 +1006,7 @@ class GameEngine(
     fun returnToTitle() {
         moveInputX = 0f
         moveInputZ = 0f
+        aimOverrideActive = false
         soundEngine.isPlayingMusic = false
         screen = GameScreen.TITLE
         pushHudSnapshot()
@@ -824,12 +1015,16 @@ class GameEngine(
     fun selectDraftCard(card: UpgradeCard) {
         if (screen != GameScreen.LEVEL_UP && screen != GameScreen.SHRINE_BLESSING) return
         val wasShrine = screen == GameScreen.SHRINE_BLESSING
-        val prevMax = stats.maxHp
-        val (newStats, newShield) = card.apply(stats, shield)
-        stats = newStats
-        shield = newShield.coerceAtMost(stats.maxShield)
-        val hpGain = (stats.maxHp - prevMax).coerceAtLeast(0f)
-        playerHp = if (card.id == "s_aegis") stats.maxHp else min(stats.maxHp, playerHp + hpGain)
+        if (card.applyEngine != null) {
+            card.applyEngine.invoke(this)
+        } else {
+            val prevMax = stats.maxHp
+            val (newStats, newShield) = card.apply(stats, shield)
+            stats = GameCatalog.clampStats(newStats)
+            shield = newShield.coerceAtMost(stats.maxShield)
+            val hpGain = (stats.maxHp - prevMax).coerceAtLeast(0f)
+            playerHp = if (card.id == "s_aegis") stats.maxHp else min(stats.maxHp, playerHp + hpGain)
+        }
         if (wasShrine) pendingShrine = false else pendingLevels = (pendingLevels - 1).coerceAtLeast(0)
         soundEngine.play(if (wasShrine) SoundEngine.Sfx.SHRINE else SoundEngine.Sfx.BUY, 0.65f)
         when {
@@ -848,8 +1043,13 @@ class GameEngine(
         moveInputX = 0f
         moveInputZ = 0f
         draftTitle = "LEVEL UP!"
-        draftSubtitle = "Level $level — choose 1 tome upgrade"
-        draftChoices = GameCatalog.levelUpgrades.shuffled(rng).take(3)
+        draftSubtitle = "Level $level — choose 1 upgrade"
+        draftChoices = GameCatalog.buildLevelUpDraft(
+            weapons = weapons,
+            ownedPassives = ownedPassives,
+            ownedRelicIds = ownedRelics.map { it.id }.toSet(),
+            rng = rng,
+        )
         screen = GameScreen.LEVEL_UP
         pushHudSnapshot()
     }
@@ -867,13 +1067,24 @@ class GameEngine(
     private fun openShop() {
         moveInputX = 0f
         moveInputZ = 0f
+        if (wave >= GameCatalog.VICTORY_WAVE && !victoryAchieved && !isEndless) {
+            victoryAchieved = true
+            tryUnlockTrophy("wave10")
+            recordRunStats()
+            screen = GameScreen.VICTORY
+            soundEngine.isPlayingMusic = false
+            soundEngine.play(SoundEngine.Sfx.SHRINE, 0.85f)
+            pushHudSnapshot()
+            return
+        }
         soundEngine.isShopMode = true
         soundEngine.isPlayingMusic = true
-        if (wave >= 10) tryUnlockTrophy("wave10")
+        if (wave >= GameCatalog.VICTORY_WAVE) tryUnlockTrophy("wave10")
         rerollCost = 5 + wave * 2
         shopOffers = GameCatalog.generateShopOffers(
             weapons = weapons,
             ownedRelicIds = ownedRelics.map { it.id }.toSet(),
+            ownedPassives = ownedPassives,
             itemPurchaseCounts = shopItemPurchases,
             weaponPurchaseCounts = weaponPurchases,
             wave = wave,
@@ -892,30 +1103,31 @@ class GameEngine(
         val offer = shopOffers[idx]
         if (gold < offer.price) return
 
+        val relicIds = ownedRelics.map { it.id }.toSet()
         when (offer) {
             is ShopOffer.WeaponOffer -> {
-                val mergeIdx = weapons.indexOfFirst {
-                    it.type == offer.weaponType && it.rarity == offer.rarity && it.rarity.next() != null
-                }
-                if (mergeIdx != -1) {
-                    val evolvedRarity = weapons[mergeIdx].rarity.next()!!
-                    weapons[mergeIdx] = WeaponInstance(allocId(), offer.weaponType, evolvedRarity)
-                    gold -= offer.price
-                    weaponPurchases[offer.weaponType] = (weaponPurchases[offer.weaponType] ?: 0) + 1
-                    if (evolvedRarity == Rarity.AWAKENED) {
-                        tryUnlockTrophy("evolve")
-                        showToast("EVOLVED: ${offer.weaponType.displayName}!")
-                    }
+                val existingIdx = weapons.indexOfFirst { it.type == offer.weaponType }
+                if (existingIdx != -1) {
+                    val cur = weapons[existingIdx]
+                    if (offer.isEvolutionOffer && GameCatalog.canEvolve(cur, ownedPassives, relicIds)) {
+                        gold -= offer.price
+                        weaponPurchases[offer.weaponType] = (weaponPurchases[offer.weaponType] ?: 0) + 1
+                        evolveWeapon(offer.weaponType)
+                    } else if (!cur.isEvolved && cur.level < GameCatalog.MAX_BASE_WEAPON_LEVEL) {
+                        gold -= offer.price
+                        weaponPurchases[offer.weaponType] = (weaponPurchases[offer.weaponType] ?: 0) + 1
+                        upgradeOrAddWeapon(offer.weaponType)
+                    } else return
                 } else if (weapons.size < GameCatalog.MAX_WEAPONS) {
-                    weapons.add(WeaponInstance(allocId(), offer.weaponType, offer.rarity))
                     gold -= offer.price
                     weaponPurchases[offer.weaponType] = (weaponPurchases[offer.weaponType] ?: 0) + 1
+                    upgradeOrAddWeapon(offer.weaponType)
                 } else return
             }
             is ShopOffer.ItemOffer -> {
                 val prevMax = stats.maxHp
                 val (newStats, newShield) = offer.item.apply(stats, shield)
-                stats = newStats
+                stats = GameCatalog.clampStats(newStats)
                 shield = newShield.coerceAtMost(stats.maxShield)
                 playerHp = min(stats.maxHp, playerHp + (stats.maxHp - prevMax).coerceAtLeast(0f))
                 gold -= offer.price
@@ -928,6 +1140,7 @@ class GameEngine(
             }
         }
         soundEngine.play(SoundEngine.Sfx.BUY, 0.6f)
+        val updatedRelicIds = ownedRelics.map { it.id }.toSet()
         shopOffers = shopOffers.mapIndexed { i, o ->
             when {
                 i == idx && o is ShopOffer.WeaponOffer -> o.copy(purchased = true)
@@ -935,11 +1148,21 @@ class GameEngine(
                 i == idx && o is ShopOffer.RelicOffer -> o.copy(purchased = true)
                 o is ShopOffer.WeaponOffer && !o.purchased -> {
                     val newCount = weaponPurchases[o.weaponType] ?: 0
-                    val canMergeNow = weapons.any { it.type == o.weaponType && it.rarity == o.rarity && it.rarity.next() != null }
+                    val existing = weapons.firstOrNull { it.type == o.weaponType }
+                    val canEvo = existing != null && GameCatalog.canEvolve(existing, ownedPassives, updatedRelicIds)
+                    val nextLv = when {
+                        canEvo -> GameCatalog.EVOLVED_WEAPON_LEVEL
+                        existing != null && !existing.isEvolved && existing.level < GameCatalog.MAX_BASE_WEAPON_LEVEL -> existing.level + 1
+                        else -> 1
+                    }
                     o.copy(
-                        canMerge = canMergeNow,
+                        canMerge = existing != null,
+                        currentLevel = existing?.level ?: 0,
+                        nextLevel = nextLv,
+                        isEvolutionOffer = canEvo,
+                        evoName = if (canEvo) GameCatalog.evolutionFor(o.weaponType)?.evolvedName else null,
                         purchaseCount = newCount,
-                        price = GameCatalog.scaledWeaponPrice(o.weaponType, o.rarity, newCount),
+                        price = GameCatalog.scaledWeaponPrice(o.weaponType, nextLv, newCount),
                     )
                 }
                 o is ShopOffer.ItemOffer && !o.purchased -> {
@@ -962,6 +1185,7 @@ class GameEngine(
         shopOffers = GameCatalog.generateShopOffers(
             weapons = weapons,
             ownedRelicIds = ownedRelics.map { it.id }.toSet(),
+            ownedPassives = ownedPassives,
             itemPurchaseCounts = shopItemPurchases,
             weaponPurchaseCounts = weaponPurchases,
             wave = wave,
@@ -1001,6 +1225,10 @@ class GameEngine(
         if (screen != GameScreen.PLAYING) return
         runElapsedTime += dt
 
+        // Refill per-second lifesteal healing budget smoothly
+        val budgetCap = stats.maxHp * GameCatalog.MAX_LIFESTEAL_HEAL_PER_SEC_RATIO
+        lifeStealHealBudget = (lifeStealHealBudget + budgetCap * dt).coerceAtMost(budgetCap)
+
         shakeMag = (shakeMag - dt * 2.6f).coerceAtLeast(0f)
         if (hitstopTimer > 0f) {
             hitstopTimer = (hitstopTimer - dt).coerceAtLeast(0f)
@@ -1010,13 +1238,14 @@ class GameEngine(
         if (frenzyTimer > 0f) frenzyTimer = (frenzyTimer - dt).coerceAtLeast(0f)
         if (giantTimer > 0f) giantTimer = (giantTimer - dt).coerceAtLeast(0f)
         if (globalFreezeTimer > 0f) globalFreezeTimer = (globalFreezeTimer - dt).coerceAtLeast(0f)
+        if (magnetDropCd > 0f) magnetDropCd = (magnetDropCd - dt).coerceAtLeast(0f)
 
         if (wave % 5 == 0 && !bossSpawned && waveTime < GameCatalog.waveDuration(wave) - 4.0f) {
             bossSpawned = true
             spawnBoss()
         }
 
-        // Guaranteed Elite champion appearance ~16s into every wave (including Wave 1)
+        // Guaranteed Elite champion ~16s into every wave
         if (!eliteWaveSpawned && waveTime <= 44f) {
             eliteWaveSpawned = true
             val eliteDef = GameCatalog.pickEnemyDef(wave, rng)
@@ -1025,7 +1254,7 @@ class GameEngine(
             showToast("ELITE ${eliteDef.name.uppercase()} APPROACHING!")
         }
 
-        // Mid-wave surprise event at 30s mark of each 1-minute wave
+        // Mid-wave surprise event at 30s mark
         if (!midEventTriggered && waveTime <= 30f) {
             midEventTriggered = true
             triggerMidWaveEvent()
@@ -1041,21 +1270,21 @@ class GameEngine(
         updateShrine(dt)
         updateEffects(dt)
 
-        // Progressive wave-quota monster spawning (50 in Wave 1, scaling up each wave)
+        // Progressive wave-quota monster spawning
         val aliveCount = enemies.count { !it.dead }
         if (wavePendingSpawns > 0) {
             spawnTimer -= dt
             if (spawnTimer <= 0f) {
                 val waveProg = currentWaveProgress()
-                val quotaScale = (GameCatalog.waveSpawnCount(wave) / 50f).coerceAtLeast(1f)
-                val intensity = (1f + (wave - 1) * 0.14f + waveProg * 0.35f) * difficulty.spawnMult
-                val baseRate = (0.72f / (intensity * 0.65f + quotaScale * 0.35f)).coerceAtLeast(0.18f)
-                spawnTimer = baseRate * (0.80f + rng.nextFloat() * 0.35f)
+                val quotaScale = (GameCatalog.waveSpawnCount(wave) / 42f).coerceAtLeast(1f)
+                val intensity = (1f + (wave - 1) * 0.13f + waveProg * 0.30f) * difficulty.spawnMult
+                val baseRate = (0.82f / (intensity * 0.65f + quotaScale * 0.35f)).coerceAtLeast(0.20f)
+                spawnTimer = baseRate * (0.82f + rng.nextFloat() * 0.34f)
 
                 val maxEnemies = maxActiveEnemies()
                 val roomLeft = (maxEnemies - aliveCount).coerceAtLeast(0)
-                val packCount = (2 + (wave / 2) + if (wavePendingSpawns > 40) 1 else 0)
-                    .coerceAtMost(8)
+                val packCount = (2 + (wave / 3) + if (wavePendingSpawns > 38) 1 else 0)
+                    .coerceAtMost(7)
                     .coerceAtMost(wavePendingSpawns)
                     .coerceAtMost(roomLeft)
                 repeat(packCount) {
@@ -1065,17 +1294,14 @@ class GameEngine(
             }
         }
 
-        // Wave timer & clear / overflow check
         val remainingAlive = enemies.count { !it.dead }
         val waitingForBoss = wave % 5 == 0 && !bossSpawned
         if (wavePendingSpawns <= 0 && remainingAlive == 0 && !waitingForBoss) {
-            // Player cleared the entire wave — open the Wave Shop to prepare for the next wave!
             openShop()
             return
         }
         if (waveTime > 0f) waveTime -= dt
         if (waveTime <= 0f) {
-            // Time ran out before clearing: keep surviving old-wave foes & stack the new wave!
             startWave(wave + 1, carryOver = true)
             return
         }
@@ -1089,13 +1315,11 @@ class GameEngine(
             return
         }
 
-        // Combo decay
         if (comboTimer > 0f) {
             comboTimer -= dt
             if (comboTimer <= 0f) combo = 0
         }
 
-        // Smooth camera follow
         camX += (playerX - camX) * (dt * 6.5f).coerceAtMost(1f)
         camZ += (playerZ - camZ) * (dt * 6.5f).coerceAtMost(1f)
 
@@ -1112,13 +1336,13 @@ class GameEngine(
 
         if (dashTimer > 0f) {
             dashTimer -= dt
-            playerVx = dashDirX * 24f
-            playerVz = dashDirZ * 24f
+            playerVx = dashDirX * 23f
+            playerVz = dashDirZ * 23f
             playerMoveBlend = 1f
             walkPhase += dt * 18f
         } else {
             if (speedBoostTimer > 0f) speedBoostTimer -= dt
-            val boostMult = if (speedBoostTimer > 0f) 1.42f else 1f
+            val boostMult = if (speedBoostTimer > 0f) 1.35f else 1f
             val mag = hypot(moveInputX, moveInputZ)
             if (mag > 0.08f) {
                 val ux = moveInputX / mag
@@ -1158,7 +1382,6 @@ class GameEngine(
         playerX = resolved.first
         playerZ = resolved.second
 
-        // Jump Pads!
         if (jumpTimer > 0f) {
             jumpTimer -= dt
             val t = 1f - (jumpTimer.coerceAtLeast(0f) / jumpDur)
@@ -1177,20 +1400,19 @@ class GameEngine(
             }
         }
 
-        // Healing Campfires!
+        // Healing Campfires (tuned so standing by a fire assists without negating waves)
         for (cf in PlaygroundWorld.campfires) {
             if (wave < cf.unlockWave) continue
             if (hypot(playerX - cf.x, playerZ - cf.z) < cf.r) {
-                playerHp = min(stats.maxHp, playerHp + 5.5f * dt)
+                playerHp = min(stats.maxHp, playerHp + 3.5f * dt)
                 fireHealTick += dt
-                if (fireHealTick > 0.45f) {
+                if (fireHealTick > 0.55f) {
                     fireHealTick = 0f
                     spawnParticles(playerX, 1.0f, playerZ, 0xFF4ADE80L, 3)
                 }
             }
         }
 
-        // Linked Teleporters!
         if (tpCd > 0f) tpCd -= dt
         for (tp in PlaygroundWorld.teleporters) {
             if (hypot(playerX - tp.fromX, playerZ - tp.fromZ) < 1.65f && tpCd <= 0f) {
@@ -1210,18 +1432,17 @@ class GameEngine(
         if (dashCd > 0f) dashCd -= dt
         if (hurtTimer > 0f) hurtTimer -= dt
         val biomeRegen = when (currentBiomeName()) {
-            "Mossy Ruins" -> 1.2f
-            "Emerald Sanctum" -> 1.8f
+            "Mossy Ruins" -> 1.0f
+            "Emerald Sanctum" -> 1.4f
             else -> 0f
         }
         if (stats.hpRegen + biomeRegen > 0f) {
             playerHp = min(stats.maxHp, playerHp + (stats.hpRegen + biomeRegen) * dt)
         }
 
-        // Bubble shield recharge every 14s (10s with Aegis Core relic)
         if (stats.maxShield > 0 && shield < stats.maxShield) {
             shieldTimer += dt
-            val rechargeDelay = if (hasRelic("aegis_core")) 10f else 14f
+            val rechargeDelay = if (hasRelic("aegis_core")) 11f else 15f
             if (shieldTimer >= rechargeDelay) {
                 shieldTimer = 0f
                 shield++
@@ -1255,27 +1476,56 @@ class GameEngine(
         if (nextTotal >= 10) tryUnlockTrophy("crates")
     }
 
-    fun endRun() {
-        if (runRecorded) return
-        runRecorded = true
-        soundEngine.isPlayingMusic = false
-        silverEarnedLastRun = ((wave * 4 + kills / 3 + level * 2) * difficulty.silverMult).toInt()
+    private fun recordRunStats() {
+        val totalSilver = ((wave * 4 + kills / 3 + level * 2) * difficulty.silverMult).toInt()
+        val deltaSilver = (totalSilver - silverAwardedSoFar).coerceAtLeast(0)
+        silverAwardedSoFar += deltaSilver
+        silverEarnedLastRun = totalSilver
         if (wave > records.bestWave || kills > records.bestKills) newRecord = true
         records = records.copy(
             bestWave = max(records.bestWave, wave),
             bestKills = max(records.bestKills, kills),
-            silver = records.silver + silverEarnedLastRun,
+            silver = records.silver + deltaSilver,
         )
-        onRunEnded(wave, kills, maxCombo, silverEarnedLastRun)
+        onRunEnded(wave, kills, maxCombo, deltaSilver)
+    }
+
+    fun endRun() {
+        if (runRecorded) return
+        runRecorded = true
+        soundEngine.isPlayingMusic = false
+        recordRunStats()
         screen = GameScreen.GAME_OVER
         moveInputX = 0f
         moveInputZ = 0f
+        aimOverrideActive = false
         soundEngine.play(SoundEngine.Sfx.GAME_OVER, 0.75f)
         pushHudSnapshot()
     }
 
+    fun buildWeaponDamageBreakdown(): List<WeaponDamageEntry> {
+        val elapsed = runElapsedTime.coerceAtLeast(1f)
+        val keys = (weapons.map { it.type } + weaponDamageDealt.keys).distinct()
+        val total = weaponDamageDealt.values.sum().coerceAtLeast(0f)
+        return keys.map { wt ->
+            val inst = weapons.firstOrNull { it.type == wt }
+            val dmg = weaponDamageDealt[wt] ?: 0f
+            WeaponDamageEntry(
+                weaponType = wt,
+                displayName = inst?.displayName ?: wt.displayName,
+                isEvolved = inst?.isEvolved == true,
+                damageDealt = dmg,
+                dps = dmg / elapsed,
+                shareRatio = if (total > 0f) (dmg / total).coerceIn(0f, 1f) else 0f,
+                accentHex = if (inst?.isEvolved == true) 0xFFFF4D6DL else wt.accentHex,
+            )
+        }.sortedByDescending { it.damageDealt }
+    }
+
     fun pushHudSnapshot() {
         val boss = enemies.firstOrNull { it.isBoss && !it.dead }
+        val maxSlamCd = effectiveSlamCd().coerceAtLeast(0.1f)
+        val maxDashCd = effectiveDashCd().coerceAtLeast(0.1f)
         _hudState.value = HudSnapshot(
             screen = screen,
             hero = hero,
@@ -1305,8 +1555,8 @@ class GameEngine(
             combo = combo,
             maxCombo = maxCombo,
             comboTimerRatio = (comboTimer / 2.8f).coerceIn(0f, 1f),
-            slamCooldownRatio = (slamCd / (hero.abilityCd * stats.slamCdMult)).coerceIn(0f, 1f),
-            dashCooldownRatio = (dashCd / (dashBaseCd * stats.dashCdMult)).coerceIn(0f, 1f),
+            slamCooldownRatio = (slamCd / maxSlamCd).coerceIn(0f, 1f),
+            dashCooldownRatio = (dashCd / maxDashCd).coerceIn(0f, 1f),
             bossName = boss?.def?.name,
             bossHpRatio = if (boss != null) (boss.hp / boss.maxHp).coerceIn(0f, 1f) else 0f,
             weapons = weapons.toList(),
@@ -1322,6 +1572,19 @@ class GameEngine(
             toastMessage = toastMessage,
             silverEarnedLastRun = silverEarnedLastRun,
             newRecord = newRecord,
+            isEndless = isEndless,
+            victoryAchieved = victoryAchieved,
+            runElapsedTime = runElapsedTime,
+            rerollsLeft = rerollsLeft,
+            maxWeapons = GameCatalog.MAX_WEAPONS,
+            maxPassives = GameCatalog.MAX_PASSIVES,
+            passiveLevels = ownedPassives.toMap(),
+            evolutionHints = buildEvolutionHints(),
+            weaponDamageDealt = weaponDamageDealt.toMap(),
+            weaponDamageBreakdown = buildWeaponDamageBreakdown(),
+            aimOverrideActive = aimOverrideActive,
+            aimDirX = aimDirX,
+            aimDirZ = aimDirZ,
         )
     }
 }

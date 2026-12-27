@@ -54,77 +54,77 @@ enum class HeroType(
     SPUD(
         displayName = "Spud",
         title = "Bonk Bat",
-        perkSummary = "+10% Max HP • +10% XP",
+        perkSummary = "+10% Max HP • +8% XP",
         abilityName = "BONK SLAM",
         abilityDesc = "Shockwave + 5 chain bolts",
-        abilityCd = 4.6f,
+        abilityCd = 5.0f,
         abilityIconKey = "bolt",
         abilityColorHex = 0xFFFFB830,
         bodyColor = 0xFFF5B064,
         shadeColor = 0xFFC27932,
         accentColor = 0xFFEB3D47,
         startingWeapon = WeaponType.BAT,
-        bonusStats = PlayerStats(maxHp = 110f, speed = 7.4f, xpMult = 1.10f),
+        bonusStats = PlayerStats(maxHp = 110f, speed = 7.3f, xpMult = 1.08f),
     ),
     CALCIUM(
         displayName = "Calcium",
         title = "Slingshot",
-        perkSummary = "+18% Speed • +8% Crit",
+        perkSummary = "+15% Speed • +6% Crit",
         abilityName = "BONE NOVA",
         abilityDesc = "12-bone ring + speed surge",
-        abilityCd = 3.9f,
+        abilityCd = 4.4f,
         abilityIconKey = "star",
         abilityColorHex = 0xFFE2E8F0,
         bodyColor = 0xFFE2E8F0,
         shadeColor = 0xFF94A3B8,
         accentColor = 0xFFEF4444,
         startingWeapon = WeaponType.SLINGSHOT,
-        bonusStats = PlayerStats(maxHp = 85f, speed = 8.7f, critChance = 0.14f),
+        bonusStats = PlayerStats(maxHp = 88f, speed = 8.4f, critChance = 0.12f),
     ),
     MEGACHAD(
         displayName = "Megachad",
         title = "Aura Ring",
-        perkSummary = "1 Shield • +12% Size • +1 Regen",
+        perkSummary = "1 Shield • +10% Area • +0.8 Regen",
         abilityName = "AEGIS ROAR",
         abilityDesc = "+1 Shield, heal & knockback",
-        abilityCd = 6.6f,
+        abilityCd = 7.2f,
         abilityIconKey = "shield",
         abilityColorHex = 0xFF38BDF8,
         bodyColor = 0xFF94A3B8,
         shadeColor = 0xFF475569,
         accentColor = 0xFF38BDF8,
         startingWeapon = WeaponType.AURA,
-        bonusStats = PlayerStats(maxHp = 116f, speed = 6.7f, aoe = 1.12f, hpRegen = 1.0f, maxShield = 1),
+        bonusStats = PlayerStats(maxHp = 116f, speed = 6.7f, aoe = 1.10f, hpRegen = 0.8f, maxShield = 1),
     ),
     FOX(
         displayName = "Fox",
         title = "Boomerang",
-        perkSummary = "+18% Luck • +15% Crit DMG",
+        perkSummary = "+16% Luck • +12% Crit DMG • +1 Reroll",
         abilityName = "FLURRY",
         abilityDesc = "4 returning blades",
-        abilityCd = 4.3f,
+        abilityCd = 4.8f,
         abilityIconKey = "boomerang",
         abilityColorHex = 0xFFFB923C,
         bodyColor = 0xFFFB923C,
         shadeColor = 0xFFC2410C,
         accentColor = 0xFFFEF3C7,
         startingWeapon = WeaponType.BOOMERANG,
-        bonusStats = PlayerStats(maxHp = 95f, speed = 8.0f, luck = 0.18f, critDmg = 1.75f),
+        bonusStats = PlayerStats(maxHp = 95f, speed = 7.9f, luck = 0.16f, critDmg = 1.72f),
     ),
     AMOG(
         displayName = "Amog",
         title = "Blaster",
-        perkSummary = "+4% Lifesteal • +8% DMG",
+        perkSummary = "+3% Lifesteal • +6% DMG",
         abilityName = "BLOOD DRAIN",
         abilityDesc = "Siphon HP from nearby foes",
-        abilityCd = 5.4f,
+        abilityCd = 5.8f,
         abilityIconKey = "heart",
         abilityColorHex = 0xFFFF4D6D,
         bodyColor = 0xFFC084FC,
         shadeColor = 0xFF581C87,
         accentColor = 0xFFBE123C,
         startingWeapon = WeaponType.SHOTGUN,
-        bonusStats = PlayerStats(maxHp = 98f, speed = 7.2f, lifeSteal = 0.04f, dmgMult = 1.08f),
+        bonusStats = PlayerStats(maxHp = 98f, speed = 7.2f, lifeSteal = 0.03f, dmgMult = 1.06f),
     ),
 }
 
@@ -140,14 +140,14 @@ enum class WeaponType(
     val accentHex: Long,
     val desc: String,
 ) {
-    BAT("Bonk Bat", "MELEE", 19f, 0.88f, 3.8f, 0f, 13f, 20, 0xFFD97706, "Heavy knockback arc"),
-    SLINGSHOT("Slingshot", "RANGED", 10f, 0.48f, 11.5f, 18.5f, 4.2f, 18, 0xFFFDE047, "Fast long-range bolts"),
-    AURA("Aura Ring", "PULSE", 10f, 0.62f, 3.9f, 0f, 6.0f, 24, 0xFF38BDF8, "Shockwaves all around"),
-    BOOMERANG("Boomerang", "RETURN", 14f, 1.02f, 10.5f, 15f, 5.0f, 26, 0xFF34D399, "Piercing return blade"),
-    SHOTGUN("Blaster", "SPREAD", 7.5f, 1.18f, 9.2f, 16.5f, 8.2f, 28, 0xFFFB923C, "5-pellet burst"),
-    LIGHTNING("Zap Rod", "CHAIN", 16f, 1.28f, 10.2f, 0f, 2.8f, 30, 0xFF7DD3FC, "3-target chain zap"),
-    FIREWAND("Fire Wand", "BOOM", 21f, 1.42f, 11.2f, 12.5f, 8.2f, 32, 0xFFFF5722, "Explosive fireballs"),
-    SAW("Saw Blade", "ORBIT", 11f, 0.40f, 2.4f, 0f, 5.0f, 29, 0xFFE2E8F0, "Rapid close shredder"),
+    BAT("Bonk Bat", "MELEE", 11f, 0.98f, 3.5f, 0f, 10f, 22, 0xFFD97706, "Heavy knockback arc"),
+    SLINGSHOT("Slingshot", "RANGED", 8f, 0.62f, 10.5f, 18.5f, 3.5f, 20, 0xFFFDE047, "Fast piercing bolts"),
+    AURA("Aura Ring", "PULSE", 6.5f, 0.65f, 3.4f, 0f, 4.8f, 24, 0xFF38BDF8, "Shockwaves all around"),
+    BOOMERANG("Boomerang", "RETURN", 8.5f, 1.20f, 9.8f, 15f, 4.2f, 26, 0xFF34D399, "Piercing return blade"),
+    SHOTGUN("Blaster", "SPREAD", 3.6f, 1.35f, 8.6f, 16.5f, 6.2f, 28, 0xFFFB923C, "4-pellet spread burst"),
+    LIGHTNING("Zap Rod", "CHAIN", 12f, 1.22f, 9.8f, 0f, 2.5f, 30, 0xFF7DD3FC, "2-target chain zap"),
+    FIREWAND("Fire Wand", "BOOM", 15f, 1.48f, 10.6f, 12.5f, 6.5f, 32, 0xFFFF5722, "Explosive fireballs"),
+    SAW("Saw Blade", "ORBIT", 6.0f, 0.50f, 2.35f, 0f, 4.2f, 28, 0xFFE2E8F0, "Rapid close shredder"),
 }
 
 enum class Rarity(
@@ -159,13 +159,91 @@ enum class Rarity(
     val color: Color,
 ) {
     COMMON(1, "T1", 1.0f, 1.0f, 1.0f, TierCommon),
-    UNCOMMON(2, "T2", 1.22f, 0.95f, 1.70f, TierUncommon),
-    RARE(3, "T3", 1.48f, 0.90f, 2.55f, TierRare),
-    EPIC(4, "T4", 1.82f, 0.85f, 3.60f, TierEpic),
-    AWAKENED(5, "EVO", 2.40f, 0.75f, 5.00f, TierAwakened),
+    UNCOMMON(2, "T2", 1.22f, 0.95f, 1.55f, TierUncommon),
+    RARE(3, "T3", 1.48f, 0.90f, 2.25f, TierRare),
+    EPIC(4, "T4", 1.82f, 0.85f, 3.10f, TierEpic),
+    AWAKENED(5, "EVO", 2.40f, 0.75f, 4.50f, TierAwakened),
     ;
 
     fun next(): Rarity? = entries.getOrNull(ordinal + 1)
+
+    companion object {
+        fun forWeaponLevel(level: Int, isEvolved: Boolean = false): Rarity = when {
+            isEvolved || level >= 6 -> AWAKENED
+            level == 5 -> EPIC
+            level == 4 -> EPIC
+            level == 3 -> RARE
+            level == 2 -> UNCOMMON
+            else -> COMMON
+        }
+    }
+}
+
+data class WeaponLevelSpec(
+    val level: Int,
+    val damage: Float,
+    val cooldown: Float,
+    val range: Float,
+    val speed: Float = 0f,
+    val knockback: Float,
+    val projectiles: Int = 1,
+    val pierce: Int = 1,
+    val areaScale: Float = 1.0f,
+    val upgradeNote: String,
+)
+
+data class PassiveDef(
+    val id: String,
+    val name: String,
+    val shortName: String,
+    val descPerLevel: String,
+    val maxLevel: Int = 5,
+    val iconKey: String,
+    val colorHex: Long,
+    val pairedWeapon: WeaponType,
+    val evoWeaponName: String,
+)
+
+data class WeaponEvolutionDef(
+    val weaponType: WeaponType,
+    val evolvedName: String,
+    val evolvedTag: String,
+    val passiveId: String,
+    val altRelicId: String?,
+    val summary: String,
+)
+
+data class EvolutionHint(
+    val weaponType: WeaponType,
+    val weaponName: String,
+    val weaponLevel: Int,
+    val evolvedName: String,
+    val passiveId: String,
+    val passiveName: String,
+    val passiveLevel: Int,
+    val isReady: Boolean,
+    val isEvolved: Boolean,
+    val altRelicOwned: Boolean = false,
+)
+
+data class WeaponDamageEntry(
+    val weaponType: WeaponType,
+    val displayName: String,
+    val isEvolved: Boolean,
+    val damageDealt: Float,
+    val dps: Float,
+    val shareRatio: Float,
+    val accentHex: Long,
+)
+
+enum class DraftCardKind {
+    EVOLUTION,
+    WEAPON_UPGRADE,
+    NEW_WEAPON,
+    PASSIVE_NEW,
+    PASSIVE_UPGRADE,
+    STAT_BOON,
+    SHRINE_BOON,
 }
 
 data class WeaponInstance(
@@ -175,14 +253,26 @@ data class WeaponInstance(
     var timer: Float = 0f,
     var aimAngle: Float = 0f,
     var swingProgress: Float = 0f,
+    val level: Int = rarity.tier.coerceIn(1, 5),
+    val isEvolved: Boolean = rarity == Rarity.AWAKENED,
 ) {
+    val displayName: String
+        get() = if (isEvolved) {
+            GameCatalog.evolutionFor(type)?.evolvedName ?: type.displayName
+        } else {
+            type.displayName
+        }
+
+    val maxLevel: Int
+        get() = if (isEvolved) 6 else 5
+
     val sellValue: Int
-        get() = (type.basePrice * 0.5f * rarity.tier).toInt().coerceAtLeast(8)
+        get() = (type.basePrice * 0.45f * level.coerceAtLeast(1)).toInt().coerceAtLeast(8)
 }
 
 data class PlayerStats(
     val maxHp: Float = 100f,
-    val speed: Float = 7.4f,
+    val speed: Float = 7.3f,
     val dmgMult: Float = 1.0f,
     val atkSpd: Float = 1.0f,
     val critChance: Float = 0.06f,
@@ -222,7 +312,15 @@ data class UpgradeCard(
     val subtitle: String,
     val rarity: Rarity,
     val iconKey: String,
-    val apply: (PlayerStats, Int) -> Pair<PlayerStats, Int>, // returns updated stats + shield gain
+    val apply: (PlayerStats, Int) -> Pair<PlayerStats, Int>, // legacy stat apply + shield gain
+    val kind: DraftCardKind = DraftCardKind.STAT_BOON,
+    val fromLevel: Int = 0,
+    val toLevel: Int = 0,
+    val weaponType: WeaponType? = null,
+    val passiveId: String? = null,
+    val synergyHint: String? = null,
+    val statDelta: String = "",
+    val applyEngine: ((GameEngine) -> Unit)? = null,
 )
 
 data class ShopItemDef(
@@ -259,6 +357,10 @@ sealed interface ShopOffer {
         override val purchased: Boolean = false,
         val canMerge: Boolean = false,
         val purchaseCount: Int = 0,
+        val currentLevel: Int = 0,
+        val nextLevel: Int = 1,
+        val isEvolutionOffer: Boolean = false,
+        val evoName: String? = null,
     ) : ShopOffer
 
     data class ItemOffer(
@@ -333,6 +435,9 @@ class Enemy(
     var attackAnim: Float = 0f,
     var windupAnim: Float = 0f,
     var dead: Boolean = false,
+    var igniteTimer: Float = 0f,
+    var igniteDps: Float = 0f,
+    var igniteSource: WeaponType? = null,
 )
 
 class Projectile(
@@ -352,17 +457,38 @@ class Projectile(
     val isFireball: Boolean = false,
     val hitIds: MutableSet<Int> = HashSet(),
     var spin: Float = 0f,
+    var pierceLeft: Int = 1,
+    val splashRadius: Float = 0f,
+    val sourceWeapon: WeaponType? = null,
+    val ignites: Boolean = false,
+    val isRail: Boolean = false,
 )
 
 enum class GemKind { XP, GOLD }
+
+enum class GemTier(val colorHex: Long, val sizeScale: Float) {
+    SMALL(0xFF4ADE80L, 0.90f),   // Green small XP
+    MEDIUM(0xFF22D3EEL, 1.10f),  // Cyan medium XP
+    LARGE(0xFFC084FCL, 1.32f),   // Violet large XP
+    BOSS(0xFFFACC15L, 1.55f),    // Gold elite/boss XP
+}
+
+fun defaultGemTier(kind: GemKind, value: Int): GemTier = when {
+    kind == GemKind.GOLD -> GemTier.BOSS
+    value >= 45 -> GemTier.BOSS
+    value >= 18 -> GemTier.LARGE
+    value >= 9 -> GemTier.MEDIUM
+    else -> GemTier.SMALL
+}
 
 class Gem(
     var x: Float,
     var z: Float,
     val kind: GemKind,
     val value: Int,
-    var life: Float = 22f,
+    var life: Float = 26f,
     var bobPhase: Float = 0f,
+    val tier: GemTier = defaultGemTier(kind, value),
 )
 
 enum class PickupKind { HEAL, MAGNET, FRENZY, FREEZE, GIANT, RELIC }
@@ -371,7 +497,7 @@ class WorldPickup(
     var x: Float,
     var z: Float,
     val kind: PickupKind,
-    var life: Float = 25f,
+    var life: Float = 28f,
     var bobPhase: Float = 0f,
 )
 
@@ -461,7 +587,7 @@ data class HudSnapshot(
     val shield: Int = 0,
     val maxShield: Int = 0,
     val xp: Float = 0f,
-    val xpToNext: Float = 32f,
+    val xpToNext: Float = 28f,
     val level: Int = 1,
     val gold: Int = 0,
     val kills: Int = 0,
@@ -486,4 +612,18 @@ data class HudSnapshot(
     val toastMessage: String? = null,
     val silverEarnedLastRun: Int = 0,
     val newRecord: Boolean = false,
+    // Vampire Survivors progression, telemetry & PC input additions
+    val isEndless: Boolean = false,
+    val victoryAchieved: Boolean = false,
+    val runElapsedTime: Float = 0f,
+    val rerollsLeft: Int = 2,
+    val maxWeapons: Int = 6,
+    val maxPassives: Int = 6,
+    val passiveLevels: Map<String, Int> = emptyMap(),
+    val evolutionHints: List<EvolutionHint> = emptyList(),
+    val weaponDamageDealt: Map<WeaponType, Float> = emptyMap(),
+    val weaponDamageBreakdown: List<WeaponDamageEntry> = emptyList(),
+    val aimOverrideActive: Boolean = false,
+    val aimDirX: Float = 0f,
+    val aimDirZ: Float = 0f,
 )
